@@ -154,7 +154,6 @@ func TestAgentMCPMigration100Upgrades99WithUnconfiguredCatalog(t *testing.T) {
 }
 
 func TestAgentMCPMarketMigrationsPreserveAdminDataOnUpgradeAndRepeat(t *testing.T) {
-	t.Skip("本地使用 90001-90008 独立迁移号段，未移植上游 v1.9.0 的 119 MCP 市场迁移；该测试为上游专属 schema 回归")
 	db, target, _ := agentMCPMigrationFixture(t)
 	if err := db.Transaction(target.apply); err != nil {
 		t.Fatal(err)

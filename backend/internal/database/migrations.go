@@ -413,9 +413,54 @@ var schemaMigrations = []migration{
 		}
 		return reconcileAgentStorageUsage(tx)
 	}},
-	// 上游 v1.9.0 的请求日志协议快照列：自动合并进来的 ApiCallLog 模型依赖这些列，
-	// 以官方号段 114 幂等补建；不改变本地 90001..90008 号段与校验和。
+	{version: 111, name: "redeem_batch_limits_and_capability_pools", checksum: "sha256:redeem-batch-limits-and-capability-pools-v111-20261125", apply: migrateRedeemBatchLimitsAndCapabilityPools},
+	{version: 112, name: "drama_cast_category", checksum: "sha256:drama-cast-category-v112", apply: func(tx *gorm.DB) error {
+		if !tx.Migrator().HasTable(&model.DramaCast{}) || tx.Migrator().HasColumn(&model.DramaCast{}, "Category") {
+			return nil
+		}
+		return tx.Migrator().AddColumn(&model.DramaCast{}, "Category")
+	}},
+	{version: 113, name: "drama_episode_rewrite_review", checksum: "sha256:drama-episode-rewrite-review-v113", apply: func(tx *gorm.DB) error {
+		if !tx.Migrator().HasColumn(&model.DramaEpisode{}, "RewriteReviewRequired") {
+			if err := tx.Migrator().AddColumn(&model.DramaEpisode{}, "RewriteReviewRequired"); err != nil {
+				return err
+			}
+		}
+		if !tx.Migrator().HasColumn(&model.DramaJob{}, "RunWhilePaused") {
+			return tx.Migrator().AddColumn(&model.DramaJob{}, "RunWhilePaused")
+		}
+		return nil
+	}},
 	{version: 114, name: "api_log_protocol_snapshot", checksum: "sha256:api-log-protocol-snapshot-v114", apply: migrateAPILogProtocol},
+	{version: 115, name: "drama_episode_novel_dialogue_mode", checksum: "sha256:drama-episode-novel-dialogue-mode-v115", apply: func(tx *gorm.DB) error {
+		if tx.Migrator().HasColumn(&model.DramaEpisode{}, "NovelDialogueMode") {
+			return nil
+		}
+		return tx.Migrator().AddColumn(&model.DramaEpisode{}, "NovelDialogueMode")
+	}},
+	{version: 116, name: "drama_episode_source_windows", checksum: "sha256:drama-episode-source-windows-v116", apply: func(tx *gorm.DB) error {
+		if tx.Migrator().HasColumn(&model.DramaEpisode{}, "SourceWindowsJSON") {
+			return nil
+		}
+		return tx.Migrator().AddColumn(&model.DramaEpisode{}, "SourceWindowsJSON")
+	}},
+	{version: 117, name: "drama_settings_presets", checksum: "sha256:drama-settings-presets-v117", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.DramaSettingsPreset{})
+	}},
+	{version: 118, name: "drama_video_edit_points", checksum: "sha256:drama-video-edit-points-v118", apply: func(tx *gorm.DB) error {
+		for _, column := range []struct {
+			entity any
+			field  string
+		}{{&model.DramaSegment{}, "PromptContentDurationMs"}, {&model.DramaSegment{}, "VideoContentDurationMs"}, {&model.DramaTake{}, "ContentDurationMs"}} {
+			if !tx.Migrator().HasColumn(column.entity, column.field) {
+				if err := tx.Migrator().AddColumn(column.entity, column.field); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}},
+	{version: 119, name: "creative_mcp_market_templates", checksum: "sha256:creative-mcp-market-templates-v119", apply: seedCreativeMCPMarketTemplates},
 	// ---- 本地扩展迁移（独立号段 90001..90008）----
 	// 这一段固定不变：官方迁移号段从 101 继续增长也不会撞到 90000 以上，
 	// 所以以后合并上游不需要再重编号。checksum 保持本机原值，
@@ -434,6 +479,40 @@ var schemaMigrations = []migration{
 	{version: 90006, name: "batch_video_per_image_analysis", checksum: "sha256:batch-video-per-image-analysis-v66", apply: migrateBatchVideoPerImageAnalysis},
 	{version: 90007, name: "generated_asset_titles", checksum: generatedAssetTitlesChecksum, apply: migrateGeneratedAssetTitles},
 	{version: 90008, name: "generated_asset_order", checksum: generatedAssetOrderChecksum, apply: migrateGeneratedAssetOrder},
+}
+
+// migrateRedeemBatchLimitsAndCapabilityPools 补齐兑换码单账号限兑、能力池，
+// 以及图片/视频专享余额与冻结分桶列；上游 v111 官方迁移，本地号段不改写。
+func migrateRedeemBatchLimitsAndCapabilityPools(tx *gorm.DB) error {
+	for _, change := range []struct {
+		entity  any
+		columns []string
+	}{
+		{&model.RedeemBatch{}, []string{"one_per_user", "allowed_capability"}},
+		{&model.CreditAccount{}, []string{"image_available_microcredits", "image_reserved_microcredits", "video_available_microcredits", "video_reserved_microcredits"}},
+		{&model.BillingOrder{}, []string{"image_reserved_microcredits", "video_reserved_microcredits", "image_actual_microcredits", "video_actual_microcredits"}},
+	} {
+		if !tx.Migrator().HasTable(change.entity) {
+			if err := tx.AutoMigrate(change.entity); err != nil {
+				return err
+			}
+			continue
+		}
+		for _, column := range change.columns {
+			if !tx.Migrator().HasColumn(change.entity, column) {
+				if err := tx.Migrator().AddColumn(change.entity, column); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if !tx.Migrator().HasTable(&model.RedeemCode{}) {
+		return tx.AutoMigrate(&model.RedeemCode{})
+	}
+	if !tx.Migrator().HasIndex(&model.RedeemCode{}, "idx_redeem_codes_batch_status_user") {
+		return tx.Migrator().CreateIndex(&model.RedeemCode{}, "idx_redeem_codes_batch_status_user")
+	}
+	return nil
 }
 
 // migrateAPILogProtocol 为历史请求日志补建协议快照列；旧记录保持协议身份未知（空对象），

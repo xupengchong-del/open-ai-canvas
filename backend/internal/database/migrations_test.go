@@ -155,7 +155,6 @@ func TestMigrateSchemaRecordsAndValidatesVersion(t *testing.T) {
 }
 
 func TestMigrateSchemaV118PreservesLegacyDramaVideoLengths(t *testing.T) {
-	t.Skip("本地使用 90001-90008 独立迁移号段，未移植上游 v1.9.0 的 118 短剧时长字段迁移；该测试为上游专属 schema 回归")
 	db, err := Open(Config{Driver: "sqlite", DSN: "file:" + t.Name() + "?mode=memory&cache=shared"})
 	if err != nil {
 		t.Fatal(err)

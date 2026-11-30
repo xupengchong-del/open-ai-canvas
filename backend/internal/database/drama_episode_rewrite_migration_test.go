@@ -7,7 +7,6 @@ import (
 )
 
 func TestDramaEpisodeRewriteMigrationPreservesExistingRelease(t *testing.T) {
-	t.Skip("本地使用 90001-90008 独立迁移号段，未移植上游 v1.9.0 的 113 短剧改编迁移；该测试为上游专属 schema 回归")
 	db, err := Open(Config{Driver: "sqlite", DSN: "file:" + t.Name() + "?mode=memory&cache=shared"})
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +46,6 @@ func TestDramaEpisodeRewriteMigrationPreservesExistingRelease(t *testing.T) {
 }
 
 func TestDramaEpisodeDialogueAndExcerptMigrationsPreserveLegacySources(t *testing.T) {
-	t.Skip("本地使用 90001-90008 独立迁移号段，未移植上游 v1.9.0 的 115/116 短剧对白与片段迁移；该测试为上游专属 schema 回归")
 	db, err := Open(Config{Driver: "sqlite", DSN: "file:" + t.Name() + "?mode=memory&cache=shared"})
 	if err != nil {
 		t.Fatal(err)

@@ -81,6 +81,15 @@ func (s *Service) persistGeneratedMediaValueMode(userID string, value interface{
 				if kind == "image" && (width <= 0 || height <= 0) {
 					width, height = imageDimensions(data)
 				}
+				duration := int64(intValue(item["durationMs"]))
+				if kind == "audio" {
+					// 上游 v1.9.0：按原始字节实测音频时长，避免显示元数据不可靠时按秒少计费；
+					// 测量失败则保留原值，本地 forceLocal 存储策略不受影响。
+					if measured, err := measureAudioReader(bytes.NewReader(data), int64(len(data))); err == nil && measured > 0 {
+						duration = measured
+						item["durationMs"] = duration
+					}
+				}
 				quotaDay := ""
 				if enforceQuota {
 					quotaDay, err = s.reserveGeneratedResourceQuota(userID, int64(len(data)))
@@ -92,7 +101,7 @@ func (s *Service) persistGeneratedMediaValueMode(userID string, value interface{
 				if isGeneratedVisualKind(kind) {
 					forceLocal = s.isGeneratedVisualStorageTargetLocal()
 				}
-				resource, _, err := s.storeResource(userID, kind, "generated."+extensionFromMimeType(mimeType), mimeType, int64(len(data)), width, height, int64(intValue(item["durationMs"])), bytes.NewReader(data), nil, forceLocal)
+				resource, _, err := s.storeResource(userID, kind, "generated."+extensionFromMimeType(mimeType), mimeType, int64(len(data)), width, height, duration, bytes.NewReader(data), nil, forceLocal)
 				if err != nil {
 					if enforceQuota {
 						s.releaseUserUploadQuota(userID, quotaDay, int64(len(data)))
