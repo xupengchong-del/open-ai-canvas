@@ -413,6 +413,9 @@ var schemaMigrations = []migration{
 		}
 		return reconcileAgentStorageUsage(tx)
 	}},
+	// 上游 v1.9.0 的请求日志协议快照列：自动合并进来的 ApiCallLog 模型依赖这些列，
+	// 以官方号段 114 幂等补建；不改变本地 90001..90008 号段与校验和。
+	{version: 114, name: "api_log_protocol_snapshot", checksum: "sha256:api-log-protocol-snapshot-v114", apply: migrateAPILogProtocol},
 	// ---- 本地扩展迁移（独立号段 90001..90008）----
 	// 这一段固定不变：官方迁移号段从 101 继续增长也不会撞到 90000 以上，
 	// 所以以后合并上游不需要再重编号。checksum 保持本机原值，
@@ -431,6 +434,19 @@ var schemaMigrations = []migration{
 	{version: 90006, name: "batch_video_per_image_analysis", checksum: "sha256:batch-video-per-image-analysis-v66", apply: migrateBatchVideoPerImageAnalysis},
 	{version: 90007, name: "generated_asset_titles", checksum: generatedAssetTitlesChecksum, apply: migrateGeneratedAssetTitles},
 	{version: 90008, name: "generated_asset_order", checksum: generatedAssetOrderChecksum, apply: migrateGeneratedAssetOrder},
+}
+
+// migrateAPILogProtocol 为历史请求日志补建协议快照列；旧记录保持协议身份未知（空对象），
+// 不根据 model / apiFormat 猜测，避免把旧请求误标成某个插件发行版。
+func migrateAPILogProtocol(tx *gorm.DB) error {
+	for _, column := range []string{"ProtocolPluginID", "ProtocolPluginName", "ProtocolPluginVersion", "ProtocolProviderID"} {
+		if !tx.Migrator().HasColumn(&model.ApiCallLog{}, column) {
+			if err := tx.Migrator().AddColumn(&model.ApiCallLog{}, column); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func migrateAPILogGenerationContent(tx *gorm.DB) error {

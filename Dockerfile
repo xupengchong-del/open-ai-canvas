@@ -4,6 +4,8 @@
 FROM --platform=$BUILDPLATFORM oven/bun:1.3.9 AS web-build
 
 WORKDIR /app/web
+# 可选：依赖镜像源（例如国内构建用 https://registry.npmmirror.com）。留空则用默认源。
+ARG NPM_REGISTRY
 COPY web/package.json web/bun.lock ./
 RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile --cache-dir=/root/.bun/install/cache ${NPM_REGISTRY:+--registry=${NPM_REGISTRY}}
 COPY VERSION /app/VERSION
@@ -13,10 +15,9 @@ COPY assets /app/assets
 COPY web ./
 COPY backend/internal/ecommerceagent/platform_knowledge.json /app/backend/internal/ecommerceagent/platform_knowledge.json
 COPY backend/internal/app/appearance_theme_packs.json /app/backend/internal/app/appearance_theme_packs.json
+COPY backend/internal/app/agent_workspace_pages.json /app/backend/internal/app/agent_workspace_pages.json
 COPY backend/internal/app/video_model_presets.json /app/backend/internal/app/video_model_presets.json
 ARG VITE_TLDRAW_LICENSE_KEY
-# 可选：依赖镜像源（例如国内构建用 https://registry.npmmirror.com）。留空则用默认源。
-ARG NPM_REGISTRY
 ARG BUILD_VERSION
 ARG BUILD_COMMIT=unknown
 ARG BUILD_TIME=unknown

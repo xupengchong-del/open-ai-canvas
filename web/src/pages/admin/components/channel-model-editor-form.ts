@@ -195,6 +195,16 @@ export function validateChannelModelProtocol(capability: string, protocol: strin
     }
 }
 
+/** 价格档定位异常：带上出错档位的行号，供模板面板跳转到对应分页。 */
+export class PriceTierIssue extends Error {
+    constructor(
+        readonly row: number,
+        message: string,
+    ) {
+        super(message);
+    }
+}
+
 export function validateChannelModelPrices(values: Pick<ChannelModelFormValues, "capability" | "protocol" | "priceTiers" | "capabilityConfig"> & { referenceVideoBilling?: boolean; protocols?: ModelProtocolDefinition[] }) {
     const { capability, protocol, priceTiers } = values;
     const referenceVideoBilling = capability === "video" && values.referenceVideoBilling === true;
@@ -210,7 +220,7 @@ export function validateChannelModelPrices(values: Pick<ChannelModelFormValues, 
     };
     priceTiers.forEach((tier, index) => {
         const fail = (text: string) => {
-            throw new Error(`价格档 ${index + 1}：${text}`);
+            throw new PriceTierIssue(index, `价格档 ${index + 1}：${text}`);
         };
         if (!["fixed_request", "per_second", "token"].includes(tier.billingMode)) fail("请选择计费方式");
         if (tier.billingMode === "per_second" && capability !== "video" && capability !== "audio") fail("按秒计费仅支持视频或音频，请重新选择计费方式并核对价格");

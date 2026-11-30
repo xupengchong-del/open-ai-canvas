@@ -24,6 +24,7 @@
     "system-update",
     "nas-synology",
     "protocol-plugins",
+    "request-protocols",
     "official-video-protocols",
     "canvas-data-structure",
     "canvas-operations-sync"

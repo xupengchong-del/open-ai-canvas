@@ -121,9 +121,12 @@ export type VideoCapabilityConfig = {
         maxVideos: number;
         maxVideoBytes: number;
         maxVideoDurationSeconds: number;
+        /** 上游 v1.9.0 的总时长上限；本地单段上限保留，未配置时回退到本地字段。 */
+        maxTotalVideoDurationSeconds?: number;
         maxAudios: number;
         maxAudioBytes: number;
         maxAudioDurationSeconds: number;
+        maxTotalAudioDurationSeconds?: number;
     };
     duration: {
         selection: "range" | "enum";
@@ -752,12 +755,24 @@ function normalizeRangeDuration(profile: VideoCapabilityConfig, value: number) {
     return min + Math.min(maxStep, Math.max(0, Math.round((clamped - min) / step))) * step;
 }
 
-export function videoDurationOptions(profile: VideoCapabilityConfig) {
+export function videoDurationOptions(profile: Pick<VideoCapabilityConfig, "duration">) {
     if (profile.duration.selection === "enum") return profile.duration.values || [];
     const min = profile.duration.min || 1;
     const max = profile.duration.max || min;
     const step = profile.duration.step || 1;
     return Array.from({ length: Math.floor((max - min) / step) + 1 }, (_, index) => min + index * step);
+}
+
+/** 参考素材段数与总时长的前端拦截提示，与后端 validateVideoTask 同口径。 */
+export function referenceMediaLimitError(kind: "video" | "audio", references: VideoCapabilityConfig["references"], durationsMs: readonly (number | undefined)[]) {
+    const label = kind === "video" ? "参考视频" : "参考音频";
+    const maxClips = kind === "video" ? references.maxVideos : references.maxAudios;
+    // 上游用总时长字段；本地定制仍可能只配置单段上限，未配置总时长时回退到单段值。
+    const maxTotalSeconds = (kind === "video" ? references.maxTotalVideoDurationSeconds ?? references.maxVideoDurationSeconds : references.maxTotalAudioDurationSeconds ?? references.maxAudioDurationSeconds) || 0;
+    if (durationsMs.length > maxClips) return `${label}最多支持 ${maxClips} 段`;
+    if (maxTotalSeconds <= 0) return "";
+    const totalMs = durationsMs.reduce<number>((total, duration) => total + Math.max(0, duration || 0), 0);
+    return totalMs > maxTotalSeconds * 1000 ? `${label}总时长不能超过 ${maxTotalSeconds} 秒` : "";
 }
 
 export function videoDurationAllowed(profile: VideoCapabilityConfig, value: number) {

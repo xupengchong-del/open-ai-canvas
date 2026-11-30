@@ -255,7 +255,7 @@ func (s *Service) SaveAdminChannelModel(actor *model.User, channelID string, id 
 			return nil, err
 		}
 		// 新建模型绑定当前 selectable release（上游协议版本契约）。
-		if release, releaseErr := selectModelRelease(s.protocolRegistry(), string(protocol), req.ProtocolRelease, true); releaseErr == nil {
+		if release, releaseErr := selectModelRelease(s.protocolRegistry(), string(protocol), req.ProtocolRelease); releaseErr == nil {
 			item.ProtocolRelease = release.SHA256
 		}
 	}

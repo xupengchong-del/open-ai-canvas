@@ -297,12 +297,12 @@ function AdminShellLayout() {
     );
 }
 
-export function AdminPageFrame({ title, description, actions, back, scroll = false, children }: { title: string; description?: string; actions?: ReactNode; back?: { label: string; onClick: () => void }; scroll?: boolean; children: ReactNode }) {
+export function AdminPageFrame({ title, description, actions, back, scroll = false, className, children }: { title: string; description?: ReactNode; actions?: ReactNode; back?: { label: string; onClick: () => void }; scroll?: boolean; className?: string; children: ReactNode }) {
     const location = useLocation();
     const current = findAdminNavigation(location.pathname);
 
     return (
-        <div className={cn("admin-page-root", scroll && "admin-page-root-scrollable")}>
+        <div className={cn("admin-page-root", scroll && "admin-page-root-scrollable", className)}>
             <div className={cn("admin-page-frame", scroll && "admin-page-frame-scrollable")}>
                 <header className="admin-page-header flex shrink-0 flex-col sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex min-w-0 items-center gap-2">
