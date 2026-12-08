@@ -1,0 +1,437 @@
+{
+  "apiVersion": "yingce.plugin/v2",
+  "id": "happywan-videos",
+  "name": "即梦百万系列视频（HappyWan）",
+  "version": "1.0.0",
+  "author": "Yingce",
+  "description": "即梦百万系列 / HappyWan（50-10-10）视频协议：suanliai.top /v1/videos，整数 seconds 2-45、resolution 480p/720p/1080p，支持公网直链参考图/音/视频。",
+  "documentation": "# 即梦百万系列视频插件（HappyWan）\n\n该目录是 suanliai 中转站（`https://suanliai.top/v1`）「即梦百万系列/HappyWan(50-10-10/2-45秒/480P/720P/1080P)」视频协议的声明式插件源码。\n\n后端从生成的 `happywan-videos.yingce-plugin` 包加载，不依赖系统内置 `host:` 适配器。\n\n| 项目 | 值 |\n| --- | --- |\n| 插件 ID | `happywan-videos` |\n| Provider ID | `happywan-videos` |\n| 上游模型 ID | `即梦百万系列/HappyWan(50-10-10/2-45秒/480P/720P/1080P)` |\n| 默认 Base URL | `https://suanliai.top/v1` |\n| 创建接口 | `POST /v1/videos` |\n| 查询接口 | `GET /v1/videos/{{taskId}}`（每 5 秒一次） |\n| 结果下载 | 完成响应中的签名直链，或 `GET /v1/videos/{{taskId}}/content` |\n| 鉴权 | 渠道配置 `apiKey`，请求头 `Authorization: Bearer <apiKey>` |\n\n生成时长为整数 2–45 秒（缺省 5 秒），分辨率 480p / 720p / 1080p（忽略大小写，缺省 480p），画幅比例缺省 `16:9`。参考素材要求公网可直链 URL，最多 50 张图、10 条音频、10 条视频；不传素材时对应字段完全省略。\n\nAPI Key 只由运行时渠道配置提供，不写入本插件任何源码、文档或构建产物。查询与下载必须使用创建任务时的同一个 API Key（任务按令牌隔离）。\n\n字段、校验、请求模板与响应映射详见 [docs/interface.md](docs/interface.md)。\n\n## 构建\n\n```sh\nsh plugin-packages/build-packages.sh --protocol happywan-videos\n```\n\n该命令先由 `embed-documentation.mjs` 把 README.md 与 docs/interface.md 回填到 `manifest.json` 的 `documentation` 字段，再打包为 `plugin-packages/happywan-videos.yingce-plugin`。\n\n## 已知边界\n\n- 参考素材字段名采用扁平 `images` / `videos` / `audios`（依据 sunli.txt 文案、同协议族插件与 `images` 字段被上游接受的实测结果确定，非 lxmone 底座的 `reference_*` 假定值）；文生视频（不传素材）不受字段名影响。\n- 插件只声明视频能力，不做真实网络调用验证；正确性依赖上游契约与宿主声明式协议执行。\n\n---\n\n# 即梦百万系列视频（HappyWan）接口字段\n\n## 协议身份\n\n- 插件 ID：`happywan-videos`；Provider ID：`happywan-videos`。\n- 能力：`video`。\n- 上游模型 ID：`即梦百万系列/HappyWan(50-10-10/2-45秒/480P/720P/1080P)`，由渠道模型配置的 `model` 透传，插件不改写成别名。\n- 默认 Base URL：`https://suanliai.top/v1`。\n- 鉴权驱动：`bearer`，渠道配置字段 `apiKey` 编译为 `Authorization: Bearer <apiKey>`。\n- 参考媒体要求公网可直链的 HTTPS URL（`requiresPublicMediaUrls`）。\n- 任务按令牌隔离：查询与下载必须使用创建时的同一个 API Key，否则上游返回 404。\n\n## 配置字段\n\n| 字段 | 类型 | 必填 | 含义 |\n| --- | --- | --- | --- |\n| `apiKey` | secret | 是 | suanliai 中转站 API Key，只经请求头发送，不写入 URL、日志或持久化正文。 |\n\n## 统一字段映射\n\n宿主向插件提交统一的视频生成请求，插件映射到上游字段：\n\n| 统一字段 | 类型 | 必填 | 上游映射 | 说明 |\n| --- | --- | --- | --- | --- |\n| `model` | string | 是 | `model` | 上游模型 ID，固定为 HappyWan 模型卡片标注的完整字符串。 |\n| `prompt` | string | 是 | `prompt` | 视频提示词。 |\n| `duration` | integer | 否 | `seconds` | 生成时长（整数秒），2–45；缺省 5。 |\n| `aspectRatio` | string | 否 | `aspect_ratio` | 画幅比例，缺省 `16:9`。 |\n| `resolution` | string | 否 | `resolution` | `480p` / `720p` / `1080p`，`$lower` 归一为小写；缺省 `480p`。 |\n| `images` | media[] | 否 | `images` | 参考图，最多 50 张，取 `media.value` 公开 URL。 |\n| `videos` | media[] | 否 | `videos` | 参考视频，最多 10 条，取 `media.value` 公开 URL。 |\n| `audios` | media[] | 否 | `audios` | 参考音频，最多 10 条，取 `media.value` 公开 URL。 |\n\n## 时长与分辨率约束\n\n- `seconds` 直接取整数 `duration`，**不做 `$toString`**。`duration > 0` 时原样透传，否则回落到缺省值 `5`（整数），保证上游收到的始终是整数。\n- 校验规则：未指定时长（`duration <= 0`）视为合法并使用缺省值；一旦指定，必须满足 `2 <= duration <= 45`。因此不存在小于 2 的秒数被提交到上游的路径。\n- 下限为何设为 2：上游虽接受 `seconds=1`（实测返回 `queued` 与 `task_id`），但按 2 秒计费，故本插件下限设为 2 秒，避免以 1 秒预期产生 2 秒费用。\n- `resolution` 先 `$coalesce` 到 `480p`，再 `$trim` + `$lower`，只接受 `480p`、`720p`、`1080p`；`720P` 等大小写变体会归一为 `720p`。\n- 参考素材数量上限由 provider 的 `validations` 约束：图 ≤ 50、音频 ≤ 10、视频 ≤ 10。\n\n## 创建请求\n\n`POST /v1/videos`，`Content-Type: application/json`，请求头带 `Idempotency-Key: request.extra.idempotencyKey`（由宿主为每个业务任务注入，网络重试保留同 Key 同 body）。\n\n请求体仅包含下列字段，不传素材时三个参考字段用 `$omitEmpty` 完全省略：\n\n```json\n{\n  \"model\": \"即梦百万系列/HappyWan(50-10-10/2-45秒/480P/720P/1080P)\",\n  \"prompt\": \"<视频提示词>\",\n  \"seconds\": 5,\n  \"aspect_ratio\": \"16:9\",\n  \"resolution\": \"480p\",\n  \"images\": [\"https://...\"],\n  \"videos\": [\"https://...\"],\n  \"audios\": [\"https://...\"]\n}\n```\n\n受理响应（HTTP 200 仅表示受理，不代表出片或已扣费）：\n\n```json\n{\n  \"created_at\": 1795151396,\n  \"id\": \"task_xxxxxxxxxxxxxxxxxxxxxxxx\",\n  \"object\": \"video\",\n  \"progress\": 0,\n  \"status\": \"queued\",\n  \"task_id\": \"task_xxxxxxxxxxxxxxxxxxxxxxxx\"\n}\n```\n\n## 查询与状态\n\n`GET /v1/videos/{{taskId}}`，`intervalSeconds: 5`。状态归一：\n\n- `queued` / `in_progress` 继续执行中处理；\n- `failed` 读取 `error.message`（本次不扣费），同时扫描 `errorPaths: [\"error.message\", \"error.code\"]` 与 `messagePaths`；\n- `completed` 进入下载。\n\n`taskId` 依次从 `id`、`task_id`、`taskId` 取值；`status` 依次从 `status`、`state` 取值。\n\n## 结果与下载\n\n完成响应示例：\n\n```json\n{\n  \"status\": \"completed\",\n  \"progress\": 100,\n  \"url\": \"https://suanliai.top/v1/videos/task_xxx/content?expires=...&video_signature=...\",\n  \"video_url\": \"<同上>\",\n  \"result_url\": \"<同上>\",\n  \"download_url\": \"<同上>\",\n  \"task_id\": \"task_xxxxxxxxxxxxxxxxxxxxxxxx\"\n}\n```\n\n- `response.videos` 按下述顺序归一取第一个非空值：`url`、`video_url`、`result_url`、`download_url`、`metadata.direct_url`、`data.url`、`data.video_url`、`data.download_url`。四个 happywan 字段全部覆盖。\n- 下载链接已带签名，直接 `curl -L` 下载即可；签名链接是临时地址，故 `resultEphemeral: true`。\n- 备用下载操作：`GET /v1/videos/{{taskId}}/content`，请求头 `Accept: video/mp4`，同样带渠道 API Key。下载失败只重试下载，不重新提交生成任务。\n\n## 兼容边界\n\n- 参考素材字段名使用扁平 `images` / `videos` / `audios`：依据 sunli.txt 对 audios 裁剪与 videos 超限的文案、同协议族 `seedance-videos-compatible` 与 `video-order-v1` 的字段名，以及 `images` 字段被上游接受（`queued`）的实测结果确定；上游是 suanliai.top（NewAPI/Seedance 兼容网关），不是 lxmone.xyz。**文生视频（不传素材）不受字段名影响**。\n- 少数渠道可能不支持 `seconds` / `aspect_ratio` / `resolution` 统一兼容字段；本插件不自动删字段，遇到上游明确提示不支持时需在渠道侧调整。\n- 满参（50 图 / 10 音 / 10 视频）不保证成功，建议先用最小参数（仅 `model` + `prompt`）跑通后逐个增加素材。\n\n## 构建\n\n`sh plugin-packages/build-packages.sh --protocol happywan-videos`。构建脚本会把本文件与 README.md 回填到 `manifest.json` 的 `documentation` 字段，并生成 `plugin-packages/happywan-videos.yingce-plugin`。\n\n<!-- YINGCE_MANIFEST_CONTRACT_START -->\n## Manifest 完整接口定义\n\n以下 JSON 与插件包内实际 `manifest.json` 逐字段一致，覆盖插件身份、权限、配置、鉴权、参数、校验、创建、Agent、查询、取消、结果下载、响应和 Agent 响应映射。`documentation` 字段的值就是当前完整文档；为避免文档在自身内部无限递归，JSON 中仅用等义占位文本表示正文。\n\n```json\n{\n  \"apiVersion\": \"yingce.plugin/v2\",\n  \"id\": \"happywan-videos\",\n  \"name\": \"即梦百万系列视频（HappyWan）\",\n  \"version\": \"1.0.0\",\n  \"author\": \"Yingce\",\n  \"description\": \"即梦百万系列 / HappyWan（50-10-10）视频协议：suanliai.top /v1/videos，整数 seconds 2-45、resolution 480p/720p/1080p，支持公网直链参考图/音/视频。\",\n  \"documentation\": \"<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>\",\n  \"permissions\": [\n    \"generation.run\",\n    \"media.read\"\n  ],\n  \"configuration\": {\n    \"fields\": [\n      {\n        \"name\": \"apiKey\",\n        \"type\": \"secret\",\n        \"label\": \"API Key\",\n        \"required\": true\n      }\n    ]\n  },\n  \"contributes\": {\n    \"providers\": [\n      {\n        \"id\": \"happywan-videos\",\n        \"videoReferences\": {\n          \"layout\": \"reference-images\",\n          \"token\": \"参考图{n}\"\n        },\n        \"label\": \"即梦百万系列 / HappyWan 视频\",\n        \"description\": \"即梦百万系列/HappyWan(50-10-10/2-45秒/480P/720P/1080P)：POST /v1/videos，整数 seconds(2-45)、resolution(480p/720p/1080p)、aspect_ratio，扁平 images/videos/audios 公网 URL 数组。\",\n        \"capabilities\": [\n          \"video\"\n        ],\n        \"scopes\": [\n          \"admin.system-channel\",\n          \"user.custom-channel\",\n          \"canvas\",\n          \"creation\",\n          \"agent\"\n        ],\n        \"baseUrl\": \"https://suanliai.top/v1\",\n        \"requiresPublicMediaUrls\": true,\n        \"auth\": {\n          \"type\": \"bearer\",\n          \"field\": \"apiKey\"\n        },\n        \"parameters\": [\n          {\n            \"name\": \"model\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"model\",\n            \"description\": \"上游模型 ID，请填 即梦百万系列/HappyWan(50-10-10/2-45秒/480P/720P/1080P)。\"\n          },\n          {\n            \"name\": \"prompt\",\n            \"type\": \"string\",\n            \"required\": true,\n            \"mapping\": \"prompt\",\n            \"description\": \"视频提示词。\"\n          },\n          {\n            \"name\": \"images\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"images\",\n            \"description\": \"参考图片，最多 50 张，须为公网可直链 URL。\"\n          },\n          {\n            \"name\": \"videos\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"videos\",\n            \"description\": \"参考视频，最多 10 条，须为公网可直链 URL。\"\n          },\n          {\n            \"name\": \"audios\",\n            \"type\": \"media[]\",\n            \"required\": false,\n            \"mapping\": \"audios\",\n            \"description\": \"参考音频，最多 10 条，须为公网可直链 URL。\"\n          },\n          {\n            \"name\": \"duration\",\n            \"type\": \"integer\",\n            \"required\": false,\n            \"mapping\": \"seconds\",\n            \"description\": \"生成时长（整数秒），2-45 秒，缺省 5 秒。\"\n          },\n          {\n            \"name\": \"aspectRatio\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"aspect_ratio\",\n            \"description\": \"画幅比例，缺省 16:9。\"\n          },\n          {\n            \"name\": \"resolution\",\n            \"type\": \"string\",\n            \"required\": false,\n            \"mapping\": \"resolution\",\n            \"description\": \"分辨率 480p/720p/1080p，忽略大小写并输出小写，缺省 480p。\"\n          }\n        ],\n        \"validations\": [\n          {\n            \"assert\": {\n              \"$gt\": [\n                {\n                  \"$len\": {\n                    \"$trim\": {\n                      \"$ref\": \"request.model\"\n                    }\n                  }\n                },\n                0\n              ]\n            },\n            \"message\": \"请填写上游模型 ID\"\n          },\n          {\n            \"assert\": {\n              \"$gt\": [\n                {\n                  \"$len\": {\n                    \"$trim\": {\n                      \"$ref\": \"request.prompt\"\n                    }\n                  }\n                },\n                0\n              ]\n            },\n            \"message\": \"请填写视频提示词\"\n          },\n          {\n            \"assert\": {\n              \"$or\": [\n                {\n                  \"$lte\": [\n                    {\n                      \"$ref\": \"request.duration\"\n                    },\n                    0\n                  ]\n                },\n                {\n                  \"$and\": [\n                    {\n                      \"$gte\": [\n                        {\n                          \"$ref\": \"request.duration\"\n                        },\n                        2\n                      ]\n                    },\n                    {\n                      \"$lte\": [\n                        {\n                          \"$ref\": \"request.duration\"\n                        },\n                        45\n                      ]\n                    }\n                  ]\n                }\n              ]\n            },\n            \"message\": \"HappyWan 生成时长须为 2-45 秒的整数\"\n          },\n          {\n            \"assert\": {\n              \"$in\": [\n                {\n                  \"$lower\": {\n                    \"$trim\": {\n                      \"$coalesce\": [\n                        {\n                          \"$ref\": \"request.resolution\"\n                        },\n                        \"480p\"\n                      ]\n                    }\n                  }\n                },\n                [\n                  \"480p\",\n                  \"720p\",\n                  \"1080p\"\n                ]\n              ]\n            },\n            \"message\": \"HappyWan 分辨率只支持 480p、720p、1080p\"\n          },\n          {\n            \"assert\": {\n              \"$lte\": [\n                {\n                  \"$len\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.images\"\n                      },\n                      []\n                    ]\n                  }\n                },\n                50\n              ]\n            },\n            \"message\": \"HappyWan 参考图最多 50 张\"\n          },\n          {\n            \"assert\": {\n              \"$lte\": [\n                {\n                  \"$len\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.audios\"\n                      },\n                      []\n                    ]\n                  }\n                },\n                10\n              ]\n            },\n            \"message\": \"HappyWan 参考音频最多 10 条\"\n          },\n          {\n            \"assert\": {\n              \"$lte\": [\n                {\n                  \"$len\": {\n                    \"$coalesce\": [\n                      {\n                        \"$ref\": \"request.videos\"\n                      },\n                      []\n                    ]\n                  }\n                },\n                10\n              ]\n            },\n            \"message\": \"HappyWan 参考视频最多 10 条\"\n          }\n        ],\n        \"create\": {\n          \"method\": \"POST\",\n          \"path\": \"/v1/videos\",\n          \"contentType\": \"application/json\",\n          \"headers\": {\n            \"Idempotency-Key\": {\n              \"$ref\": \"request.extra.idempotencyKey\"\n            }\n          },\n          \"body\": {\n            \"model\": {\n              \"$ref\": \"request.model\"\n            },\n            \"prompt\": {\n              \"$ref\": \"request.prompt\"\n            },\n            \"seconds\": {\n              \"$if\": {\n                \"condition\": {\n                  \"$gt\": [\n                    {\n                      \"$ref\": \"request.duration\"\n                    },\n                    0\n                  ]\n                },\n                \"then\": {\n                  \"$ref\": \"request.duration\"\n                },\n                \"else\": 5\n              }\n            },\n            \"resolution\": {\n              \"$lower\": {\n                \"$coalesce\": [\n                  {\n                    \"$ref\": \"request.resolution\"\n                  },\n                  \"480p\"\n                ]\n              }\n            },\n            \"aspect_ratio\": {\n              \"$coalesce\": [\n                {\n                  \"$ref\": \"request.aspectRatio\"\n                },\n                \"16:9\"\n              ]\n            },\n            \"images\": {\n              \"$omitEmpty\": {\n                \"$map\": {\n                  \"from\": {\n                    \"$sortByOrder\": {\n                      \"$ref\": \"request.images\"\n                    }\n                  },\n                  \"as\": \"media\",\n                  \"in\": {\n                    \"$ref\": \"media.value\"\n                  }\n                }\n              }\n            },\n            \"videos\": {\n              \"$omitEmpty\": {\n                \"$map\": {\n                  \"from\": {\n                    \"$ref\": \"request.videos\"\n                  },\n                  \"as\": \"media\",\n                  \"in\": {\n                    \"$ref\": \"media.value\"\n                  }\n                }\n              }\n            },\n            \"audios\": {\n              \"$omitEmpty\": {\n                \"$map\": {\n                  \"from\": {\n                    \"$ref\": \"request.audios\"\n                  },\n                  \"as\": \"media\",\n                  \"in\": {\n                    \"$ref\": \"media.value\"\n                  }\n                }\n              }\n            }\n          }\n        },\n        \"poll\": {\n          \"method\": \"GET\",\n          \"path\": \"/v1/videos/{{taskId}}\",\n          \"intervalSeconds\": 5\n        },\n        \"result\": {\n          \"method\": \"GET\",\n          \"path\": \"/v1/videos/{{taskId}}/content\",\n          \"headers\": {\n            \"Accept\": \"video/mp4\"\n          }\n        },\n        \"response\": {\n          \"taskId\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.id\"\n              },\n              {\n                \"$ref\": \"response.task_id\"\n              },\n              {\n                \"$ref\": \"response.taskId\"\n              },\n              \"taskId\"\n            ]\n          },\n          \"status\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.status\"\n              },\n              {\n                \"$ref\": \"response.state\"\n              },\n              \"pending\"\n            ]\n          },\n          \"message\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.error.message\"\n              },\n              {\n                \"$ref\": \"response.message\"\n              },\n              {\n                \"$ref\": \"response.fail_reason\"\n              }\n            ]\n          },\n          \"videos\": {\n            \"$coalesce\": [\n              {\n                \"$ref\": \"response.url\"\n              },\n              {\n                \"$ref\": \"response.video_url\"\n              },\n              {\n                \"$ref\": \"response.result_url\"\n              },\n              {\n                \"$ref\": \"response.download_url\"\n              },\n              {\n                \"$ref\": \"response.metadata.direct_url\"\n              },\n              {\n                \"$ref\": \"response.data.url\"\n              },\n              {\n                \"$ref\": \"response.data.video_url\"\n              },\n              {\n                \"$ref\": \"response.data.download_url\"\n              }\n            ]\n          },\n          \"errorPaths\": [\n            \"error.message\",\n            \"error.code\"\n          ],\n          \"messagePaths\": [\n            \"error.message\",\n            \"message\"\n          ],\n          \"resultEphemeral\": true\n        }\n      }\n    ]\n  }\n}\n```\n<!-- YINGCE_MANIFEST_CONTRACT_END -->\n",
+  "permissions": [
+    "generation.run",
+    "media.read"
+  ],
+  "configuration": {
+    "fields": [
+      {
+        "name": "apiKey",
+        "type": "secret",
+        "label": "API Key",
+        "required": true
+      }
+    ]
+  },
+  "contributes": {
+    "providers": [
+      {
+        "id": "happywan-videos",
+        "videoReferences": {
+          "layout": "reference-images",
+          "token": "参考图{n}"
+        },
+        "label": "即梦百万系列 / HappyWan 视频",
+        "description": "即梦百万系列/HappyWan(50-10-10/2-45秒/480P/720P/1080P)：POST /v1/videos，整数 seconds(2-45)、resolution(480p/720p/1080p)、aspect_ratio，扁平 images/videos/audios 公网 URL 数组。",
+        "capabilities": [
+          "video"
+        ],
+        "scopes": [
+          "admin.system-channel",
+          "user.custom-channel",
+          "canvas",
+          "creation",
+          "agent"
+        ],
+        "baseUrl": "https://suanliai.top/v1",
+        "requiresPublicMediaUrls": true,
+        "auth": {
+          "type": "bearer",
+          "field": "apiKey"
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "type": "string",
+            "required": true,
+            "mapping": "model",
+            "description": "上游模型 ID，请填 即梦百万系列/HappyWan(50-10-10/2-45秒/480P/720P/1080P)。"
+          },
+          {
+            "name": "prompt",
+            "type": "string",
+            "required": true,
+            "mapping": "prompt",
+            "description": "视频提示词。"
+          },
+          {
+            "name": "images",
+            "type": "media[]",
+            "required": false,
+            "mapping": "images",
+            "description": "参考图片，最多 50 张，须为公网可直链 URL。"
+          },
+          {
+            "name": "videos",
+            "type": "media[]",
+            "required": false,
+            "mapping": "videos",
+            "description": "参考视频，最多 10 条，须为公网可直链 URL。"
+          },
+          {
+            "name": "audios",
+            "type": "media[]",
+            "required": false,
+            "mapping": "audios",
+            "description": "参考音频，最多 10 条，须为公网可直链 URL。"
+          },
+          {
+            "name": "duration",
+            "type": "integer",
+            "required": false,
+            "mapping": "seconds",
+            "description": "生成时长（整数秒），2-45 秒，缺省 5 秒。"
+          },
+          {
+            "name": "aspectRatio",
+            "type": "string",
+            "required": false,
+            "mapping": "aspect_ratio",
+            "description": "画幅比例，缺省 16:9。"
+          },
+          {
+            "name": "resolution",
+            "type": "string",
+            "required": false,
+            "mapping": "resolution",
+            "description": "分辨率 480p/720p/1080p，忽略大小写并输出小写，缺省 480p。"
+          }
+        ],
+        "validations": [
+          {
+            "assert": {
+              "$gt": [
+                {
+                  "$len": {
+                    "$trim": {
+                      "$ref": "request.model"
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "请填写上游模型 ID"
+          },
+          {
+            "assert": {
+              "$gt": [
+                {
+                  "$len": {
+                    "$trim": {
+                      "$ref": "request.prompt"
+                    }
+                  }
+                },
+                0
+              ]
+            },
+            "message": "请填写视频提示词"
+          },
+          {
+            "assert": {
+              "$or": [
+                {
+                  "$lte": [
+                    {
+                      "$ref": "request.duration"
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$and": [
+                    {
+                      "$gte": [
+                        {
+                          "$ref": "request.duration"
+                        },
+                        2
+                      ]
+                    },
+                    {
+                      "$lte": [
+                        {
+                          "$ref": "request.duration"
+                        },
+                        45
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "message": "HappyWan 生成时长须为 2-45 秒的整数"
+          },
+          {
+            "assert": {
+              "$in": [
+                {
+                  "$lower": {
+                    "$trim": {
+                      "$coalesce": [
+                        {
+                          "$ref": "request.resolution"
+                        },
+                        "480p"
+                      ]
+                    }
+                  }
+                },
+                [
+                  "480p",
+                  "720p",
+                  "1080p"
+                ]
+              ]
+            },
+            "message": "HappyWan 分辨率只支持 480p、720p、1080p"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.images"
+                      },
+                      []
+                    ]
+                  }
+                },
+                50
+              ]
+            },
+            "message": "HappyWan 参考图最多 50 张"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.audios"
+                      },
+                      []
+                    ]
+                  }
+                },
+                10
+              ]
+            },
+            "message": "HappyWan 参考音频最多 10 条"
+          },
+          {
+            "assert": {
+              "$lte": [
+                {
+                  "$len": {
+                    "$coalesce": [
+                      {
+                        "$ref": "request.videos"
+                      },
+                      []
+                    ]
+                  }
+                },
+                10
+              ]
+            },
+            "message": "HappyWan 参考视频最多 10 条"
+          }
+        ],
+        "create": {
+          "method": "POST",
+          "path": "/v1/videos",
+          "contentType": "application/json",
+          "headers": {
+            "Idempotency-Key": {
+              "$ref": "request.extra.idempotencyKey"
+            }
+          },
+          "body": {
+            "model": {
+              "$ref": "request.model"
+            },
+            "prompt": {
+              "$ref": "request.prompt"
+            },
+            "seconds": {
+              "$if": {
+                "condition": {
+                  "$gt": [
+                    {
+                      "$ref": "request.duration"
+                    },
+                    0
+                  ]
+                },
+                "then": {
+                  "$ref": "request.duration"
+                },
+                "else": 5
+              }
+            },
+            "resolution": {
+              "$lower": {
+                "$coalesce": [
+                  {
+                    "$ref": "request.resolution"
+                  },
+                  "480p"
+                ]
+              }
+            },
+            "aspect_ratio": {
+              "$coalesce": [
+                {
+                  "$ref": "request.aspectRatio"
+                },
+                "16:9"
+              ]
+            },
+            "images": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$sortByOrder": {
+                      "$ref": "request.images"
+                    }
+                  },
+                  "as": "media",
+                  "in": {
+                    "$ref": "media.value"
+                  }
+                }
+              }
+            },
+            "videos": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$ref": "request.videos"
+                  },
+                  "as": "media",
+                  "in": {
+                    "$ref": "media.value"
+                  }
+                }
+              }
+            },
+            "audios": {
+              "$omitEmpty": {
+                "$map": {
+                  "from": {
+                    "$ref": "request.audios"
+                  },
+                  "as": "media",
+                  "in": {
+                    "$ref": "media.value"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "poll": {
+          "method": "GET",
+          "path": "/v1/videos/{{taskId}}",
+          "intervalSeconds": 5
+        },
+        "result": {
+          "method": "GET",
+          "path": "/v1/videos/{{taskId}}/content",
+          "headers": {
+            "Accept": "video/mp4"
+          }
+        },
+        "response": {
+          "taskId": {
+            "$coalesce": [
+              {
+                "$ref": "response.id"
+              },
+              {
+                "$ref": "response.task_id"
+              },
+              {
+                "$ref": "response.taskId"
+              },
+              "taskId"
+            ]
+          },
+          "status": {
+            "$coalesce": [
+              {
+                "$ref": "response.status"
+              },
+              {
+                "$ref": "response.state"
+              },
+              "pending"
+            ]
+          },
+          "message": {
+            "$coalesce": [
+              {
+                "$ref": "response.error.message"
+              },
+              {
+                "$ref": "response.message"
+              },
+              {
+                "$ref": "response.fail_reason"
+              }
+            ]
+          },
+          "videos": {
+            "$coalesce": [
+              {
+                "$ref": "response.url"
+              },
+              {
+                "$ref": "response.video_url"
+              },
+              {
+                "$ref": "response.result_url"
+              },
+              {
+                "$ref": "response.download_url"
+              },
+              {
+                "$ref": "response.metadata.direct_url"
+              },
+              {
+                "$ref": "response.data.url"
+              },
+              {
+                "$ref": "response.data.video_url"
+              },
+              {
+                "$ref": "response.data.download_url"
+              }
+            ]
+          },
+          "errorPaths": [
+            "error.message",
+            "error.code"
+          ],
+          "messagePaths": [
+            "error.message",
+            "message"
+          ],
+          "resultEphemeral": true
+        }
+      }
+    ]
+  }
+}
