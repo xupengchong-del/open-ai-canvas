@@ -2,6 +2,7 @@ import type { ComponentType } from "react";
 import { preloadableLazy, preloadWhenIdle } from "@/lib/preloadable-lazy";
 
 // 后台页面按需拆包；进入后台后空闲时预取全部页面代码，已加载的页面直接同步渲染，不再经过 Suspense。
+// 本地预取增强在融合中保留；上游拆包依赖 preloadableLazy 保持一致。
 
 const preloaders: Array<() => Promise<unknown>> = [];
 

@@ -77,6 +77,26 @@ func (s *Service) s3OnlyStorageBlocked(userID string) (bool, error) {
 	return userSetting != nil && userValue.Enabled && isS3Provider(userValue.Provider) && systemValue.AllowUserS3, nil
 }
 
+// ensureResourceStorageLocation 为上游 v1.9.2 画布迁移所需：登记不可变存储位置，
+// 不能只依赖 S3 连接测试生成的归属记录。本地 S3 白名单/forceLocal 语义不由此函数改变。
+func (s *Service) ensureResourceStorageLocation(scope, ownerID string, value ossSettingValue) (ossSettingValue, error) {
+	if value.StorageLocationID != "" {
+		location, err := s.repo.StorageLocation(value.StorageLocationID)
+		if err == nil && location.Scope == scope && location.OwnerID == ownerID && location.LocationDigest == storageLocationDigest(value) {
+			return value, nil
+		}
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return value, err
+		}
+	}
+	location, err := s.upsertStorageLocation(scope, ownerID, value)
+	if err != nil {
+		return value, err
+	}
+	value.StorageLocationID = location.ID
+	return value, nil
+}
+
 func (s *Service) ossSettingForResource(userID string, resource *model.Resource) (ossSettingValue, error) {
 	var setting ossSettingValue
 	var err error

@@ -56,6 +56,9 @@ type ImageCapabilityConfig struct {
 	Size       ImageSizeConfig                   `json:"size"`
 	Resolution ImageResolutionConfig             `json:"resolution"`
 	Quality    ImageQualityConfig                `json:"quality"`
+	// LayeredGeneration / LayerDecomposition 为上游 v1.9.2 图像分层能力；与本地参数体系并存。
+	LayeredGeneration  ImageLayeringCapabilityConfig `json:"layeredGeneration,omitempty"`
+	LayerDecomposition ImageLayeringCapabilityConfig `json:"layerDecomposition,omitempty"`
 	// ResolutionUsesQuality is reserved for protocols whose documented quality
 	// values are actually resolution tiers (for example Gemini imageSize).
 	ResolutionUsesQuality bool               `json:"resolutionUsesQuality,omitempty"`
@@ -63,6 +66,15 @@ type ImageCapabilityConfig struct {
 	ResponseFormat        ParameterSupport   `json:"responseFormat"`
 	OutputFormat          ParameterSupport   `json:"outputFormat"`
 	MaxOutputs            int                `json:"maxOutputs"`
+}
+
+// ImageLayeringCapabilityConfig 暴露提示词驱动的光栅图层输出能力，
+// 仅对已核验供应商与计费配置的渠道模型开放（上游 v1.9.2）。
+type ImageLayeringCapabilityConfig struct {
+	Supported     bool `json:"supported"`
+	MinLayers     int  `json:"minLayers"`
+	MaxLayers     int  `json:"maxLayers"`
+	DefaultLayers int  `json:"defaultLayers"`
 }
 
 type ImageReferenceConfig struct {
@@ -124,6 +136,8 @@ type VideoCapabilityConfig struct {
 	Operations        []string                                   `json:"operations"`
 	DefaultOperation  string                                     `json:"defaultOperation"`
 	ModeLimits        map[string]protocolcontract.VideoModeLimit `json:"modeLimits,omitempty"`
+	// Draft 为上游 v1.9.2 视频样片能力；由协议元数据解析，本地 Priority/BatchGeneration 不受影响。
+	Draft *protocolcontract.VideoDraftCapability `json:"draft,omitempty"`
 	// Processing 只用于 kind=processing 的视频处理 provider（如画质增强），
 	// 生成类模型保持 nil。
 	Processing *VideoProcessingConfig `json:"processing,omitempty"`
@@ -139,6 +153,11 @@ type VideoBatchGenerationConfig struct {
 }
 
 const (
+	// 上游 v1.9.2 图像分层操作与选项常量；本地 Priority/BatchGeneration 保持不变。
+	ImageOperationLayeredGeneration = "layered_generation"
+	ImageOperationDecomposition     = "layer_decomposition"
+	ImageOptionLayerCount           = "layerCount"
+
 	VideoProcessingFPSKeepSource = "keep_source"
 	VideoProcessingFPSUserSelect = "user_select"
 	// 轮询上限固定 1 小时，按大模型画质增强 RTF≈20 估算，源视频默认不超过 180 秒。
@@ -407,6 +426,8 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 			image.ResolutionUsesQuality = strings.TrimSpace(protocol) == string(model.ChannelInterfaceGeminiImage)
 			fillMissingImageSizePresets(&image, protocol)
 		}
+		normalizeImageLayeringCapabilityBounds(&image.LayeredGeneration)
+		normalizeImageLayeringCapabilityBounds(&image.LayerDecomposition)
 		value := &ModelCapabilityConfig{Version: 1, MediaTransport: transport, Priority: priority, Image: &image}
 		if err := validateImageCapabilityConfig(value.Image); err != nil {
 			return nil, err
@@ -450,6 +471,7 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 		}
 	}
 	resolvedVideo.ModeLimits = nil
+	resolvedVideo.Draft = nil
 	resolvedVideo.attachmentsOnly = false
 	resolvedVideo.providerID, resolvedVideo.providerModel = protocol, modelName
 	if registry != nil {
@@ -458,6 +480,19 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 			resolvedVideo.referenceContract = metadata.VideoReferences
 			resolvedVideo.attachmentsOnly = metadata.VideoReferences == nil
 			resolvedVideo.ModeLimits = metadata.VideoModes[modelName]
+			if draft, ok := metadata.VideoDrafts[modelName]; ok {
+				draft.Resolution = videoResolutionNameRequest(&resolvedVideo, draft.Resolution)
+				finalResolutions := make([]string, 0, len(draft.FinalResolutions))
+				for _, resolution := range draft.FinalResolutions {
+					if allowed := videoResolutionNameRequest(&resolvedVideo, resolution); allowed != "" && allowed != draft.Resolution && !slices.Contains(finalResolutions, allowed) {
+						finalResolutions = append(finalResolutions, allowed)
+					}
+				}
+				draft.FinalResolutions = finalResolutions
+				if draft.Resolution != "" && len(finalResolutions) > 0 {
+					resolvedVideo.Draft = &draft
+				}
+			}
 			if err := validateDeclaredVideoProfile(&resolvedVideo, metadata, modelName); err != nil {
 				return nil, err
 			}
@@ -473,6 +508,16 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 // normalizeLegacyImageResolutionConfig projects legacy values only for protocols whose
 // shipped contracts prove that these exact quality values represented resolution tiers.
 // The projection is in-memory; persisted capabilities and historical task inputs are untouched.
+// normalizeImageLayeringCapabilityBounds 收敛上游图像分层层数边界到 3-6 层（上游 v1.9.2）。
+func normalizeImageLayeringCapabilityBounds(value *ImageLayeringCapabilityConfig) {
+	if value == nil || !value.Supported {
+		return
+	}
+	value.MinLayers = max(3, value.MinLayers)
+	value.MaxLayers = min(6, max(value.MinLayers, value.MaxLayers))
+	value.DefaultLayers = min(value.MaxLayers, max(value.MinLayers, value.DefaultLayers))
+}
+
 func normalizeLegacyImageResolutionConfig(protocol string, image *ImageCapabilityConfig) {
 	if image == nil || image.Resolution.Supported || !image.Quality.Supported {
 		return
@@ -630,9 +675,15 @@ func CapabilitySpecFromModelCapabilityConfig(config *ModelCapabilityConfig, capa
 			spec.Options["transparentBackground"] = boolValues(false)
 		}
 		spec.Options["count"] = numericRange(1, float64(image.MaxOutputs), 1)
+		if image.LayeredGeneration.Supported {
+			spec.Operations = append(spec.Operations, "image", ImageOperationLayeredGeneration)
+		}
 		if image.Parameters != nil {
 			spec.Options = imageParameterConstraints(image.Parameters)
 			spec.ImageParameters = publicImageParameters(image.Parameters)
+		}
+		if image.LayeredGeneration.Supported {
+			spec.Options[ImageOptionLayerCount] = numericRange(float64(image.LayeredGeneration.MinLayers), float64(image.LayeredGeneration.MaxLayers), 1)
 		}
 	case "video":
 		if config.Video == nil {

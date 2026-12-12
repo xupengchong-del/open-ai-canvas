@@ -86,7 +86,7 @@ export async function exportAssets(assets: Asset[]): Promise<AssetExportResult> 
         keys,
         "files",
         images,
-        (storageKey) => {
+        (storageKey: string) => {
             const asset = byStorageKey.get(storageKey);
             return asset ? assetFileName(asset) : storageKey;
         },

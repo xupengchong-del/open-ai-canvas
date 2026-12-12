@@ -37,10 +37,28 @@ export class MediaPackage {
         this.entries.set(path, data);
     }
 
-    async collect(keys: Iterable<string>, directory: string, imageKeys?: ReadonlySet<string>, fileNameOf?: (storageKey: string) => string, onBlobError?: (storageKey: string, error: unknown) => void): Promise<CanvasExportAsset[]> {
+    /**
+     * 第 4 位参数兼容两种调用：本地传文件名函数（1 个形参），上游 v1.9.2 传进度回调（2 个形参）。
+     * 本地 onBlobError 跳过策略与上游进度回调同时保留。
+     */
+    async collect(
+        keys: Iterable<string>,
+        directory: string,
+        imageKeys?: ReadonlySet<string>,
+        fileNameOfOrOnProgress?: ((storageKey: string) => string) | ((completed: number, total: number) => void),
+        onBlobError?: (storageKey: string, error: unknown) => void,
+        onProgress?: (completed: number, total: number) => void,
+    ): Promise<CanvasExportAsset[]> {
+        const fourthIsProgress = typeof fileNameOfOrOnProgress === "function" && fileNameOfOrOnProgress.length >= 2;
+        const nameOf = fourthIsProgress ? undefined : fileNameOfOrOnProgress as ((storageKey: string) => string) | undefined;
+        const progressFromFourth = fourthIsProgress ? fileNameOfOrOnProgress as (completed: number, total: number) => void : undefined;
+        const reportProgress = progressFromFourth ?? onProgress;
+        const allKeys = [...new Set(keys)];
         const assets: CanvasExportAsset[] = [];
         const usedNames = new Set<string>();
-        for (const storageKey of new Set(keys)) {
+        reportProgress?.(0, allKeys.length);
+        let completed = 0;
+        for (const storageKey of allKeys) {
             const image = imageKeys ? imageKeys.has(storageKey) : storageKey.startsWith("image:");
             let blob: Blob | null;
             try {
@@ -49,14 +67,17 @@ export class MediaPackage {
                 // 对象存储跨域或网络失败时由调用方决定跳过还是中断，不能拖垮整个导出。
                 if (!onBlobError) throw error;
                 onBlobError(storageKey, error);
+                reportProgress?.(++completed, allKeys.length);
                 continue;
             }
             // Cloud-backed references need not have a local blob and remain in the manifest.
-            if (!blob) continue;
-            const requested = fileNameOf ? fileNameOf(storageKey) : packageSegment(storageKey);
-            const path = `${directory}/${uniqueEntryName(requested, usedNames)}`;
-            this.put(path, blob);
-            assets.push({ path, storageKey, mimeType: blob.type || "application/octet-stream", bytes: blob.size });
+            if (blob) {
+                const requested = nameOf ? nameOf(storageKey) : packageSegment(storageKey);
+                const path = `${directory}/${uniqueEntryName(requested, usedNames)}`;
+                this.put(path, blob);
+                assets.push({ path, storageKey, mimeType: blob.type || "application/octet-stream", bytes: blob.size });
+            }
+            reportProgress?.(++completed, allKeys.length);
         }
         return assets;
     }

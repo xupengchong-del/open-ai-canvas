@@ -184,6 +184,16 @@ func Models() []any {
 		&model.DramaSegment{},
 		&model.DramaJob{},
 		&model.EcommerceRound{},
+		// 上游 v1.9.2 新模型注册（本地 BatchVideo/ResourceStorageVariant 保留）。
+		&model.DatabaseBackup{},
+		&model.ResourceObject{},
+		&model.ResourceObjectPin{},
+		&model.DiscoverCanvas{},
+		&model.DiscoverCanvasLike{},
+		&model.DiscoverCanvasClone{},
+		&model.CanvasTransferExport{},
+		&model.CanvasTransferImport{},
+		&model.TaskResourceReference{},
 	}...)
 }
 

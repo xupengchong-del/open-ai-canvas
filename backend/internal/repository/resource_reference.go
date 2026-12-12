@@ -29,6 +29,10 @@ type ResourceDirectReference struct {
 	ID         string
 	Title      string
 	ResourceID string
+	// TaskStatus / TaskResourceRole 供上游 v1.9.2 task_resource_references.go 做删除守卫；
+	// 本地基于 ResourceReferenceDocument.TaskStatus 的团队素材判定逻辑保持不变。
+	TaskStatus       model.TaskStatus
+	TaskResourceRole string
 }
 
 type ResourceReferenceSnapshot struct {

@@ -30,7 +30,21 @@ const (
 	FeatureBatchVideo            = "batchVideo"
 	FeatureEcommerce             = "ecommerce"
 	FeatureEcommerceVideo        = "ecommerceVideo"
+
+	// HomeHallMode 为上游 v1.9.2 首页发现板块模式，与本地功能开关共存。
+	HomeHallModeInspirations = "inspirations"
+	HomeHallModeDiscover     = "discover"
+	HomeHallModeBoth         = "both"
 )
+
+func IsValidHomeHallMode(mode string) bool {
+	switch strings.TrimSpace(mode) {
+	case HomeHallModeInspirations, HomeHallModeDiscover, HomeHallModeBoth:
+		return true
+	default:
+		return false
+	}
+}
 
 type FeatureAvailability struct {
 	WelcomeEnabled               bool `json:"welcomeEnabled"`
@@ -49,6 +63,7 @@ type FeatureAvailability struct {
 	BatchVideoEnabled            bool `json:"batchVideoEnabled"`
 	EcommerceEnabled             bool `json:"ecommerceEnabled"`
 	EcommerceVideoEnabled        bool `json:"ecommerceVideoEnabled"`
+	HomeHallMode                 string `json:"homeHallMode"`
 }
 
 type PublicFeatureAvailability struct {
@@ -77,6 +92,7 @@ func DefaultFeatureAvailability() FeatureAvailability {
 		BatchVideoEnabled:            true,
 		EcommerceEnabled:             false,
 		EcommerceVideoEnabled:        false,
+		HomeHallMode:                 HomeHallModeInspirations,
 	}
 }
 
@@ -102,6 +118,16 @@ func (s *Service) UpdateFeatureAvailability(actor *model.User, value FeatureAvai
 	current, before, err := s.readFeatureAvailability()
 	if err != nil {
 		return nil, err
+	}
+	if strings.TrimSpace(value.HomeHallMode) == "" {
+		value.HomeHallMode = before.HomeHallMode
+		if !IsValidHomeHallMode(value.HomeHallMode) {
+			value.HomeHallMode = HomeHallModeInspirations
+		}
+	} else if !IsValidHomeHallMode(value.HomeHallMode) {
+		return nil, kernel.BadAuthRequest("首页发现板块模式无效")
+	} else {
+		value.HomeHallMode = strings.TrimSpace(value.HomeHallMode)
 	}
 	encoded, err := json.Marshal(value)
 	if err != nil {

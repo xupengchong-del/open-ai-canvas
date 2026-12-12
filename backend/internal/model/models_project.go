@@ -30,6 +30,8 @@ const AssetIDMaxLength = 80
 
 type Resource struct {
 	ID       string         `json:"id" gorm:"primaryKey;size:36"`
+	// ObjectID 是上游 v1.9.2 不可变资源对象绑定；本地保留，供 AutoMigrate 建列与惰性对象化使用。
+	ObjectID string         `json:"-" gorm:"index;size:64"`
 	UserID   string         `json:"userId" gorm:"index;size:36;index:idx_resources_user_created,priority:1;uniqueIndex:idx_resources_user_upload_key,priority:1;uniqueIndex:idx_resources_user_content_provider,priority:1"`
 	Kind     string         `json:"kind" gorm:"index;size:24"`
 	Status   ResourceStatus `json:"status" gorm:"index;size:24"`
@@ -61,6 +63,8 @@ type Resource struct {
 	UploadKey *string `json:"-" gorm:"size:64;uniqueIndex:idx_resources_user_upload_key,priority:2"`
 	// ContentHash 是文件字节的 SHA-256；用于同一用户跨上传入口复用相同素材。
 	ContentHash *string   `json:"contentHash,omitempty" gorm:"size:64;uniqueIndex:idx_resources_user_content_provider,priority:2"`
+	// ContentSHA256 是上游导入副本保留的已校验文件摘要；与本地 ContentHash 共存，互不覆盖。
+	ContentSHA256 string  `json:"-" gorm:"size:64"`
 	Error       string    `json:"error"`
 	CreatedAt   time.Time `json:"createdAt" gorm:"index:idx_resources_user_created,priority:2"`
 	UpdatedAt   time.Time `json:"updatedAt"`
@@ -71,6 +75,8 @@ type Resource struct {
 // is removed in the same transaction that creates this job.
 type ResourceDeletionJob struct {
 	ID               string                 `json:"id" gorm:"primaryKey;size:36"`
+	// ObjectID 是上游 v1.9.2 不可变对象删除任务标识；本地保留以配合资源对象迁移。
+	ObjectID         string                 `json:"-" gorm:"index;size:64"`
 	UserID           string                 `json:"userId" gorm:"index;size:36"`
 	ResourceID       string                 `json:"resourceId" gorm:"index;size:36"`
 	Provider         string                 `json:"provider" gorm:"size:24"`
