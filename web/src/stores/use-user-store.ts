@@ -49,6 +49,7 @@ export type FeatureAvailability = {
     batchVideoEnabled: boolean;
     ecommerceEnabled: boolean;
     ecommerceVideoEnabled: boolean;
+    localBridgeEnabled: boolean;
     homeHallMode: HomeHallMode;
     configured?: boolean;
     updatedBy?: string;
@@ -71,6 +72,7 @@ export const defaultFeatureAvailability: FeatureAvailability = {
     batchVideoEnabled: true,
     ecommerceEnabled: false,
     ecommerceVideoEnabled: false,
+    localBridgeEnabled: false,
     homeHallMode: "inspirations",
 };
 

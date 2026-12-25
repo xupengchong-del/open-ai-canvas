@@ -6495,3 +6495,124 @@ SQLite 与 HTTP recorder 已验证；PostgreSQL 16／17、前端构建及浏览�
 后台编辑渠道可分别设置参考图片、音频、视频的发送方式（协议默认、URL、Base64）；模型「能力与参数」可覆盖，优先级为模型、渠道、协议。模型选择「协议默认」可取消渠道强制值。未设置时不改变现有行为。此项是输入素材传输设置，与生成结果 response_format 无关。
 
 URL 使用归属校验后的资源访问地址，本地存储也可签发厂商访问链接；Base64 使用上传文件实际内容。需要 multipart 文件的协议请保持默认，助手识图保留实际像素路径。要求公网 URL 的协议不允许强制 Base64，不会自动重提生成。请由管理员按供应商支持情况设置并验证图片、视频、音频任务；本次不主动提交计费生成请求。
+
+## 上传容量跨线与生成准入
+
+- [ ] 让账号容量接近上限后上传一个会使总量越线的普通文件，确认本次成功、随后新上传在预留阶段返回 `storage_capacity_exceeded`；清理后恢复。恰好填满容量不取得越线资格。
+- [ ] 用两个浏览器或两个后端实例同时上传，确认只有一个主动上传越线；同一幂等文件重试、URL 导入重试和分片续传不重复占用资格，也不重复扣日额度。
+- [ ] 容量已满时创建图片、视频、音频和时间线渲染任务，确认在扣费、入队和上游调用前拒绝；文本等不产出文件的任务仍可创建。上传失败、取消或预留过期后，容量和当日额度应释放。
+- [ ] 前端按 HTTP 403 的 `reason` 区分 `storage_capacity_exceeded`（容量已满）与 `storage_read_only`（宽限期结束），按 `quota_exceeded` 提示日额度；单文件超限和预留过期返回 400 `invalid_argument`，不要解析 `msg`。
+- 已验证：repository 包覆盖并发越线唯一性、普通与分片共享资格、精确填满、生成严格拒绝、replay 不占容量、过期释放；app 包覆盖生成任务计费前拒绝、失败释放和跨线 replay；handler 包覆盖分片预留创建与完成。
+
+## 团队空间解散、转让所有权与所有者退出
+
+- [ ] 以公司所有者在「成员与邀请 → 空间管理」转让所有权给活跃普通成员，确认公司与全部下属小组的所有权同步转移（新所有者原本不在小组内时自动加入为所有者），原所有者降为普通成员并可点击「退出团队」。
+- [ ] 以小组所有者查看「成员与邀请 → 空间管理」，确认小组不提供独立转让所有权入口，并提供前往所属公司转让的链接。
+- [ ] 解散存在可用积分的小组，确认成员可用额度与小组公共池退回公司公共池、小组立即从空间列表消失，公司流水可见 `解散回收` / `解散退回公司`。
+- [ ] 解散包含下属小组和可用积分的公司，确认下属小组级联解散、全部可用积分退回所有者个人钱包、原成员和待处理邀请失效；若存在排队/执行中任务、未结清/待核对订单或冻结积分，确认返回错误提示且空间未被解散。
+- [ ] 在明暗主题及移动端宽度下检查「空间管理」卡片、转让弹窗、退出引导弹窗和解散确认弹窗（须输入完整空间名称）。
+
+## 素材解析
+
+- [ ] 升级后确认工具默认关闭。在「工作台工具」配置解析服务，分别验证测试连接、个人侧栏入口、首页开关、游客登录回跳及团队空间隐藏。
+- [ ] 验证移动端、明暗主题、减少动效、平台目录搜索和复制链接教程。核对平台排序、维护、停用和启用。
+- [ ] 用公开作品验证多视频、图集、实况照片、封面、音频、文案和字幕。检查图集打包和跨域受限时的单项保存。
+- [ ] 核对成功收费、免费、仅试听、改价、余额不足、重复提交、并发、超时和进程中断后的积分与解析记录。使用普通账号验证后台配置与记录访问受限。
+
+## 工作区顶栏头像
+
+- [ ] 使用自定义头像在创作首页、对话、资产、自由画布、图片生成、视频生成、技能、插件和公司与团队之间切换，确认右上角头像始终为圆形，点击后可打开账户菜单。
+- [ ] 切换到默认头像，确认图标完整显示。使用有会员光环的账号时，确认光环与头像同心。
+
+## Agent 批量生成结果卡与单选提问卡
+
+- 批量生成有条目成功后，对话时间线在该批次的位置出现结果卡：收起是一叠封面并标出剩余张数，展开为两列网格。视频点一下在卡内静音循环播放，再点收回；点图片、或点视频右上角的定位按钮，都回到画布节点。输入区上方的批次进度条不变。
+- `ask_user` 单选改为提问卡：预选模型标了 `recommended` 的候选项（都没标时预选第一项），点「继续」才发送；「其它」一栏可直接输入答案，「忽略」不发送任何内容。问卷形态仍用原来的需求确认表单。
+- [ ] 用画布 Agent 批量生成 5 条视频，确认首条成功后结果卡出现、随后逐条增加；展开后点视频在卡内播放、再点收回，点定位回到画布节点，收起后播放停止。拖动画布上与结果无关的节点时面板不应跟着重渲染。深浅两套主题下检查封面叠层、网格间距和标题渐变是否清晰。
+- [ ] 让模型发起单选 `ask_user`：不做任何操作直接点「继续」应发送预选项；改选另一项后发送该项；在「其它」输入后发送输入的内容，只聚焦不输入时仍发送预选项；点「忽略」后提问消失、时间线出现「已忽略提问：…」且 Agent 不继续。`allowFreeform=false` 时不出现「其它」一栏。
+- [ ] 「忽略」只改本机消息：换一台设备打开同一会话，确认被忽略的提问仍会出现。
+- 已验证：`bun test` 覆盖从事件归约到卡片渲染的整条链路（结果卡 13 项、提问卡 10 项，以及时间线分段、提问生命周期的补充用例）；侧栏真实 DOM 用例在独立进程里另有 6 项，验证「其它」输入和结果卡内的真实播放模块。后端 `go test` 的 ask_user 与工具 schema 用例通过，schema 体积 48,917 字节（预算 49,000）。
+- 已用模拟数据做过一轮浏览器检查并截图，截图附在本次改动的 PR 里（`.github/pr-screenshots/canvas-agent-result-cards/`）：页面、组件和画布入库流程是真实的，对话消息是注入的模拟事件，视频是本地录制的短片。看到的是深浅两套主题下结果卡收起、展开、卡内播放和定位到画布节点，以及提问卡的预选与「其它」输入。发送、「忽略」和真实 Agent 生成链路没有在浏览器里走过，仍待验收。
+
+## 画布视频样片与版本角标
+
+- [ ] 在同一节点先生成样片，再以普通模式生成第二版。刷新后切回样片，确认「生成成片」沿用原模型，切回普通视频后入口消失。核对切换本身不生成新任务。
+- [ ] 在已有画布切换只保存了任务 ID 的历史视频，核对同项目、同资源的样片可恢复操作，普通视频和已清理任务不显示成片入口。
+- [ ] 在浅色和深色主题下分别用亮色、暗色画面检查版本角标，确认图标和版本号清晰，点击可打开版本历史。
+
+## 媒体响应错误边界
+
+- [ ] 在真实浏览器中验证图片资源地址返回 200 HTML 登录页、JSON 错误、空响应时，图片上传和参考图读取均显示明确错误，不生成本机或服务端图片记录。
+- [ ] 在真实音频渠道中验证空音频、JSON 成功回执、失败状态与 `done` 同时存在时不会显示“音频生成正常”，有效二进制音频仍能保存并播放。
+
+## 画布缩放与节点交互
+
+- [ ] 在浅色和深色画布缩放至 44%，检查图片组折叠数量、展开位置和失败卡的原因与操作。点击铅笔用中文输入法改名，Enter 提交、Esc 取消，失焦后只提交一次。
+- [ ] 在密集图片画布快速平移和缩放，检查小图停留、单选、拖拽连线与相邻节点命中。缩放跨过 128 和 320 屏幕像素时，确认工具栏能折叠和恢复，隐藏连线模式下悬停仍能显示关联线。
+- [ ] 用含大量配置节点的实际工程检查生成输入、资源标签和引用顺序，比较缩放与拖动期间的帧间隔。启用系统减弱动态效果后确认切换视图和侧栏不再播放过渡。
+
+- [ ] 以普通用户打开带视频的已上架模板，拖动画布空白处并用滚轮缩放，确认松手后视图保持。打开节点信息或下拉菜单时，操作浮层不应带动画布。
+- [ ] 点击视频节点的播放按钮，确认能播放、暂停和拖动进度条。切换到另一段视频时前一段应停止，关闭并重新打开预览后不应自动播放。确认模板仍为只读。
+- [ ] 使用真实上游核对限流退避、内容拒绝仅提交一次、下载 403 后停止自动恢复。分别用参考图和段视频核对手动重试只恢复原单保存，重复点击不产生新订单。
+- [ ] 生成途中修改角色外观、重做参考图或重新拆镜，确认迟到结果不替换新版或产生孤立版本。只改配音时，在途参考图仍可完成。
+- [ ] 用分集规划中缺章、钩子格式异常、剧本中声线或镜头字段异常的返回，核对原文范围、有效镜头与集级提示能同时保留。
+- [ ] 使用含一个字段类型异常和一个空镜头的模型剧本，核对有效镜头仍能入库，集状态显示可继续制作，并在收件箱看到提示而不是失败重试项。
+- [ ] 对已扣费但写入中断的分镜连续点击两次失败重试，核对沿用原任务、账单只保留一笔；修改原文章节后再次重试应保留失败并提示重新改编。
+- [ ] 下载接口返回 403、空响应、网页或成功 JSON 缺少视频地址时，核对任务显示真实失败；返回 `application/octet-stream` 的有效视频仍可保存。
+## 电商 Agent 作品预览
+
+- [ ] 在「方案与作品」打开带多行商品文案和长提示词的成图。桌面端用滚轮和键盘读到提示词末尾，确认图片、规格和「下载原图」位置不变，文字始终留在弹窗内。
+- [ ] 在手机竖屏和横屏检查长文案、无文案及长模型名。确认图片完整、文字可读到底、下载和关闭可用，切换作品后显示对应内容。
+
+## 放大编辑的图像设置浮层
+
+- 已修复：节点提示词放大编辑时，图像设置浮层挂载到当前 Modal 内，参与弹窗自身的层叠上下文；未放大时仍挂载到 body。放大编辑弹窗渲染在提示词优化 Popover 的层级上下文里，z-index 为 1200，固定在 `--z-dialog-popover`（1100）的设置浮层此前被弹窗盖住。
+- 已调整：放大编辑时图像、视频设置浮层与未放大保持同一位置，贴触发按钮左对齐向上展开，不再向左飘出弹窗。
+- 已验证：DOM 回归覆盖浮层挂载位置与两种编辑状态的浮层位置；本地 Chromium 内嵌浏览器在 1440×900 和 1024×700 下验证，放大与未放大两种状态浮层均可见、可以点选尺寸，放大弹窗关闭后无残留，两种状态下浮层的计算样式一致。明暗主题与拖拽调整弹窗尺寸后尚未复验。触发按钮上方空间不足时（放大弹窗位于较矮的窗口，或未放大时节点靠近屏幕顶部），浮层会整体下移并盖住触发按钮，这是设置浮层组件原有的边缘避让行为，本次未改动。
+- [ ] 放大图片 / 视频节点的提示词编辑器，打开图像设置与视频设置，确认浮层完整显示在弹窗之上、可以点选，位置与未放大时一致；明暗主题、拖拽调整弹窗尺寸和窄屏下复验。
+
+- [ ] 在真实网关用自定义模型别名验证 Google Gemini Image 2.2.0。分别开启和关闭「Interactions 协议」，核对连接测试与画布生成使用的接口。开启分层后，确认多张 PNG 按模型输出顺序回填。
+
+## 媒体结果错误传播与原单恢复
+
+- 已修复：音频、图片和视频结果不再把错误 JSON、登录网页、空响应或文本回执包装成有效媒体。错误正文即使被上游标成 `application/octet-stream` 也会被识别并保留可读原因。
+- 已修复：异步音频任务同时返回失败状态和 `done` 标记时优先按失败处理，不会继续下载错误地址或向用户报告生成成功。
+- 已修复：短剧媒体任务已保存资源、但作业或保存阶段失败时，优先恢复并应用原任务结果，避免重新提交已经付费的生成任务。
+- [x] 隔离环境专项验证通过：前端媒体契约 22 项，后端生产域、数据库、短剧应用测试，前端类型检查、Lint、生产构建及后端全包构建均通过。
+- [ ] 使用真实 OpenAI 音频、EvoLink 异步音频和视频渠道确认供应商错误页、签名链接过期、权限失败及正常二进制下载；自动化契约测试未调用付费上游。
+- [ ] 在登录态短剧项目制造“资源已生成但保存失败”的分集与镜头，确认手动重试恢复原任务、原账单不变，并能看到失败、恢复中和已应用的真实状态。
+
+## 影策 2.0 yingce-bridge 本地执行桥接与快速接入
+
+- 已实现（默认关闭 `localBridgeEnabled=false`，后台「功能开放」可开启）：
+  - **后端域与迁移**：新增 `internal/bridge` 协议/状态机/脱敏校验包、`model/models_bridge.go` 与迁移 v128（7 张 `bridge_*` 表，与 `tasks` 隔离）、Ed25519 设备配对与 refresh token 复用撤销、WSS 网关 `/api/bridge/v1/connect`、Redis 唤醒 + DB Outbox 投递、越界提权超时与断连待核对扫描。
+  - **云端 Agent 工具**：新增 `bridge_list_devices`、`bridge_list_capabilities`、`bridge_submit_job`、`bridge_get_job`、`bridge_cancel_job`（仅当 `localBridgeEnabled` 且账号存在活跃设备时暴露，写调用强制审批）。
+  - **双向 MCP 接口**：新增 `/api/bridge/v1/mcp/{canvases,assets,tasks}` 与 `yingce-bridge mcp` stdio 服务，供本机 Codex / Claude Code / Cursor 使用同一设备身份读写在线画布。
+  - **Go 核心客户端 (`yingce-bridge/`)**：纯 Go SQLite WAL（`synchronous=FULL`）、单实例锁、macOS Keychain / Windows DPAPI / Linux Secret Service（无头降级 `0600` 文件）、`LocalTrustProfile` 信任包络与越界提权门、`probe` / `mcphost`（go-sdk）/ `shell`（Unix 进程组强杀 + Windows Job Object + `pwsh`/`powershell` UTF-8 + `CREATE_NO_WINDOW`）、本地控制 IPC 与 `install.sh` / `install.ps1`（SHA256 校验）。
+  - **薄 Tauri 2 桌面壳 (`yingce-bridge-desktop/`)**：4 视图控制界面 + 系统托盘保活 + 原生选目录 + 越界提权置顶确认卡 + 开机自启；严格限制 WebView 无通用 shell/fs 权限；GitHub Actions 矩阵 `.github/workflows/bridge-release.yml` 打包 macOS `.dmg`、Windows NSIS `-setup.exe` 与 Linux 无头 `.tar.gz`。
+  - **前端页面**：侧栏「工具」组新增「本地连接」`/bridge` 与配对确认页 `/bridge/pair`，Agent 连接器栏新增在线状态胶囊。
+  - **网关配置**：`nginx.conf` 新增精确匹配的 `/api/bridge/v1/connect` WSS Upgrade 转发规则。
+- [ ] 待真机/联调验收：在干净 Windows 10/11 与 macOS 上运行 `.github/workflows/bridge-release.yml` 产出的安装包，验证双击安装、SmartScreen/Gatekeeper 签名流程、Job Object 杀掉子进程树、`pwsh`/PowerShell 5.1 中文 UTF-8、`.cmd` shim 拒绝提示、DPAPI/Keychain、越界提权弹窗以及关闭窗口托盘保活。
+- [ ] 待端到端联调：开启 `localBridgeEnabled`，用真实在线账号完成配对 → 挂载本地 stdio MCP（Filesystem/FFmpeg/Blender）→ Agent 审批调用 → 断网后回执对账；验证 `yingce-bridge mcp` 被 Codex / Claude Code 调用读写线上画布。
+- [ ] 待 UI 人工确认：桌面端与移动端、明暗主题下核对 `/bridge` 与 `/bridge/pair` 视觉细节；若后续补充参考图可再对齐排版。
+
+## 影策 2.0 yingce-bridge M2 跨设备资源协同与垂类能力
+
+- 已实现（Schema 129，`yingce_bridge_m2_orchestration`）：
+  - **设备角色、标签与并发队列**：`BridgeDevice` 新增 `RolesJSON`、`TagsJSON`、`Description`、`MaxConcurrency`；新增 `PATCH /api/bridge/devices/:id`；`BridgeJob` 新增 `ProgressPct`、`ProgressMessage`、`InputArtifactsJSON`、`OutputArtifactsJSON` 及 `PhaseQueued` 并发排队，5 秒巡检自动出队。
+  - **跨设备产物中转**：新增 `bridge_artifacts` 表与 `bridge_artifacts.go`（`<dataDir>/bridge-artifacts/<userId>/<id>`，单文件 256MB 上限、SHA-256 校验、上传令牌哈希与 HMAC 多设备下载令牌）；提供 `/api/bridge/artifacts*`、`PUT /api/bridge/v1/artifacts/:id/upload`、`GET /api/bridge/v1/artifacts/:id/download`。
+  - **会话批授权（CRUD / UI / 原子扣减 helper）**：新增 `bridge_session_grants` 表、`bridge_session_grants.go`（`MatchAndConsumeBridgeSessionGrant`）、`/api/bridge/session-grants*` 与 `/bridge` 页面「会话批授权」分区；当前云端 Agent `cloudAgentBridgeCallApproved` 仍保守走单次网页审批，尚未接入批授权自动放行。
+  - **Go 核心客户端与垂类适配器 (`yingce-bridge/`)**：新增 `~/.yingce-bridge/adapters.json` 自动探测（剪映/CapCut、ComfyUI:8188、Ollama:11434、vLLM:8000、SGLang:30000、Qdrant:6333、RAGFlow:9380、Eagle:41595），新增 5 个命令执行器（`jianying.create_draft`、`rag.search`、`rag.ingest`、`comfyui.run_workflow`、`media.inspect`），`probe` 上报 RAM/剩余磁盘/GPU/VRAM/剪映草稿数（不上传本机路径）。
+  - **桌面端与 Web 控制台**：桌面客户端新增「垂类能力」侧栏页（剪映草稿引擎、本地 RAG 知识库、ComfyUI 算力桥接，零 JSON 卡片配置）；Web `/bridge` 升级为 `980px` 宽 `AppModal` 详情弹窗，新增角色/并发配置、会话批授权、跨设备产物与实时进度条；云端 Agent `bridge_submit_job` 支持 `inputArtifactIds`/`outputFilename`/`waitSec<=45`。
+  - **稳定性修复**：修复桌面端关闭 sidecar `stdout` 导致的 `SIGPIPE (-13)` 配对连接拒绝；修复 `gate.HandleOffer` 重投递被 `RecordInboxMessage` 阻塞；`WithBridgeTx` 新增 SQLite `SQLITE_BUSY` 5 次退避重试；WSS 处理器与客户端补充错误告警日志。
+- [ ] 待重启本地后端验证：需重启当前运行中的 `go run ./cmd/server`，使 Schema 129、M2 路由、SQLite 锁重试与 WSS 日志生效。
+- [ ] 待批授权放行联动确认：如需对命中 `bridge_session_grants` 的短剧批处理任务免除单次网页审批弹窗，需将 `MatchAndConsumeBridgeSessionGrant` 接入 `cloudAgentBridgeCallApproved` 并补齐越界/额度耗尽回归测试。
+- [ ] 待双机真机联调：在 Windows GPU 算力机（ComfyUI / RAGFlow / Qdrant）与 macOS 剪映机之间完成完整链路验证（算力出图/出视频 → 产物中转 → 剪映生成并打开竖屏草稿）；另待商业 Apple Developer ID 公证与 Windows NSIS `-setup.exe` CI 打包验收。
+
+## 画布视频节点回退 RunningHub 工作流
+
+- 已实现：普通视频节点在渠道没有可用视频模型、而 RunningHub 工作流四要素（启用、baseUrl、积分 API Key、工作流 ID）就绪时，「生成」按钮回退到 RunningHub 工作流通道，与 Config 节点共用同一条提交链路；不再因配置门禁死路跳转设置页。渠道已有可用视频模型时行为不变，仍走渠道模型。
+- 已实现：工作流通道下的视频节点不再要求首尾帧连接投影，参考图按工作流图槽消费。
+- [x] 专项验证：`bun run typecheck` 通过；`canvas-video-remake`、`canvas-video-reference-mode`、`canvas-model-policy`、`model-picker-groups`、`model-switch-auto-adapt`、`canvas-reference-image-size`、`generation-task-ark-asset`、`generation-task-audio-mode`、`canvas-generation-submission`、`canvas-batch-regeneration`、`canvas-character-generation`、`canvas-image-regeneration`、`canvas-node-generation-state`、`creation-generation-config`、`drama-workflow`、`canvas-workflow-builder` 共 154 项测试通过。
+- [ ] 在部署实例上点普通视频节点「生成」，确认不再跳转设置页且任务真实提交到 RunningHub 并回挂成片。
+- [ ] 核对渠道视频模型存在时仍走渠道模型（回退不抢占）；RunningHub 未启用或四要素不全时仍按原逻辑跳转设置页。

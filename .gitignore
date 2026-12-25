@@ -122,3 +122,11 @@ __pycache__/
 
 # Generated locally by scripts/export-theme-skins.ts.
 /web/theme-skins-install.js
+
+# yingce-bridge desktop shell build outputs and sidecars
+/yingce-bridge-desktop/src-tauri/binaries/
+/yingce-bridge-desktop/src-tauri/target/
+/yingce-bridge-desktop/dist/
+/yingce-bridge-desktop/node_modules/
+/dist-bridge/
+/release-assets/

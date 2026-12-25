@@ -51,11 +51,12 @@ type TextReferenceConfig struct {
 }
 
 type ImageCapabilityConfig struct {
-	Parameters []protocolcontract.ImageParameter `json:"parameters"`
-	References ImageReferenceConfig              `json:"references"`
-	Size       ImageSizeConfig                   `json:"size"`
-	Resolution ImageResolutionConfig             `json:"resolution"`
-	Quality    ImageQualityConfig                `json:"quality"`
+	Parameters   []protocolcontract.ImageParameter `json:"parameters"`
+	References   ImageReferenceConfig              `json:"references"`
+	Size         ImageSizeConfig                   `json:"size"`
+	Resolution   ImageResolutionConfig             `json:"resolution"`
+	Quality      ImageQualityConfig                `json:"quality"`
+	Interactions ParameterSupport                  `json:"interactions,omitempty"`
 	// LayeredGeneration / LayerDecomposition 为上游 v1.9.2 图像分层能力；与本地参数体系并存。
 	LayeredGeneration  ImageLayeringCapabilityConfig `json:"layeredGeneration,omitempty"`
 	LayerDecomposition ImageLayeringCapabilityConfig `json:"layerDecomposition,omitempty"`

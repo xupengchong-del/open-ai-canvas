@@ -495,7 +495,58 @@ var schemaMigrations = []migration{
 	{version: 126, name: "database_backup_jobs", checksum: "sha256:database-backup-jobs-v126", apply: func(tx *gorm.DB) error {
 		return tx.AutoMigrate(&model.DatabaseBackup{})
 	}},
-	// ---- 上游 120..126（v1.9.2+28）迁移，保留本地 90001..90008 号段 ----
+	// ---- 上游 127..131（v1.9.2+70）迁移，保留本地 90001..90008 号段 ----
+	{version: 127, name: "drama_episode_warnings", checksum: "sha256:drama-episode-warnings-v127", apply: func(tx *gorm.DB) error {
+		if tx.Migrator().HasColumn(&model.DramaEpisode{}, "Warning") {
+			return nil
+		}
+		return tx.Migrator().AddColumn(&model.DramaEpisode{}, "Warning")
+	}},
+	{version: 128, name: "yingce_bridge_local_execution", checksum: "sha256:yingce-bridge-local-execution-v128", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(
+			&model.BridgeDevice{},
+			&model.BridgePairingSession{},
+			&model.BridgeCapabilitySnapshot{},
+			&model.BridgeJob{},
+			&model.BridgeJobAttempt{},
+			&model.BridgeControlOutbox{},
+			&model.BridgeJobEvent{},
+		)
+	}},
+	{version: 129, name: "yingce_bridge_m2_orchestration", checksum: "sha256:yingce-bridge-m2-orchestration-v129", apply: func(tx *gorm.DB) error {
+		for _, change := range []struct {
+			entity any
+			fields []string
+		}{
+			{&model.BridgeDevice{}, []string{"RolesJSON", "TagsJSON", "Description", "MaxConcurrency"}},
+			{&model.BridgeJob{}, []string{"ProgressPct", "ProgressMessage", "InputArtifactsJSON", "OutputArtifactsJSON"}},
+		} {
+			for _, field := range change.fields {
+				if !tx.Migrator().HasColumn(change.entity, field) {
+					if err := tx.Migrator().AddColumn(change.entity, field); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return tx.AutoMigrate(&model.BridgeArtifact{}, &model.BridgeSessionGrant{})
+	}},
+	{version: 131, name: "upload_reservation_cross_limit", checksum: "sha256:upload-reservation-cross-limit-v131-20261223", apply: func(tx *gorm.DB) error {
+		if !tx.Migrator().HasTable(&model.UploadReservation{}) {
+			if err := tx.AutoMigrate(&model.UploadReservation{}); err != nil {
+				return err
+			}
+		} else {
+			for _, field := range []string{"Kind", "AllowCrossLimit"} {
+				if !tx.Migrator().HasColumn(&model.UploadReservation{}, field) {
+					if err := tx.Migrator().AddColumn(&model.UploadReservation{}, field); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return tx.AutoMigrate(&model.UploadStorageLock{})
+	}},
 	// ---- 本地扩展迁移（独立号段 90001..90008）----
 	// 这一段固定不变：官方迁移号段从 101 继续增长也不会撞到 90000 以上，
 	// 所以以后合并上游不需要再重编号。checksum 保持本机原值，
@@ -1618,8 +1669,8 @@ func MigrateSchema(db *gorm.DB) error {
 		}
 		// 官方素材相关表来自上游分表迁移体系；本地号段方案未纳入该体系，
 		// 这里幂等补建，确保官方素材/推荐功能的表存在（不写入迁移记录，不改本地号段）。
-		if err := tx.AutoMigrate(&model.OfficialAsset{}, &model.OfficialAssetImport{}, &model.OfficialAssetRecommendation{}); err != nil {
-			return fmt.Errorf("初始化官方素材表：%w", err)
+		if err := tx.AutoMigrate(&model.OfficialAsset{}, &model.OfficialAssetImport{}, &model.OfficialAssetRecommendation{}, &model.MediaParseLog{}); err != nil {
+			return fmt.Errorf("初始化官方素材与媒体解析表：%w", err)
 		}
 		if err := normalizeLegacyWorkbenchMigration(tx); err != nil {
 			return err
