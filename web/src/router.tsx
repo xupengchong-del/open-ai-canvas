@@ -1,6 +1,6 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { createBrowserRouter, Navigate, Outlet, redirectDocument, useLocation, type RouteObject } from "react-router";
-import { lazyAdminPage } from "@/pages/admin/admin-page-loader";
+import { lazyAdminPage, registerAdminRoutePreloaders } from "@/pages/admin/admin-page-loader";
 
 import { AuthDialogHost } from "@/components/auth/auth-dialog-host";
 import { RequireAuth } from "@/components/auth/require-auth";
@@ -49,7 +49,6 @@ const TaskMonitorPage = lazyAdminPage(() => import("@/pages/admin/tasks/tasks-pa
 const BatchVideoSettingsPage = lazyAdminPage(() => import("@/pages/admin/batch-video/settings-page"));
 const LoginLogsPage = lazyAdminPage(() => import("@/pages/admin/login-logs/login-logs-page"));
 const EmailLogsPage = lazyAdminPage(() => import("@/pages/admin/email-logs/email-logs-page"));
-const RedemptionCodesPage = lazyAdminPage(() => import("@/pages/admin/redemption-codes/redemption-codes-page"));
 const RuntimePolicySettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/runtime-policy-settings-page"));
 const AppearanceSettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/appearance-settings-page"));
 const DrawingEngineSettingsPage = lazyAdminPage(() => import("@/pages/admin/settings/drawing-engine-settings-page"));
@@ -96,6 +95,56 @@ const ProjectCreatePage = workspaceRoutePages.projectCreate;
 const SettingsPage = workspaceRoutePages.settings;
 const ReferralPage = workspaceRoutePages.referral;
 const AdminReferralPage = lazyAdminPage(() => import("@/pages/admin/referral/referral-admin-page"));
+
+registerAdminRoutePreloaders({
+    "/admin": AnalyticsPage,
+    "/admin/traffic": TrafficPage,
+    "/admin/settings/system-performance": SystemPerformancePage,
+    "/admin/logs": LogsPage,
+    "/admin/login-logs": LoginLogsPage,
+    "/admin/email-logs": EmailLogsPage,
+    "/admin/users": UsersPage,
+    "/admin/user-groups": UserGroupsPage,
+    "/admin/payments": AdminPaymentsPage,
+    "/admin/redemption-codes": AdminPaymentsPage,
+    "/admin/credit-operations": CreditOperationsPage,
+    "/admin/referral": AdminReferralPage,
+    "/admin/channels": ChannelsPage,
+    "/admin/request-protocols": RequestProtocolsPage,
+    "/admin/models": LogicalModelsPage,
+    "/admin/skills": AdminSkillsPage,
+    "/admin/skill-curation": SkillCurationPage,
+    "/admin/agent-lessons": AgentLessonsPage,
+    "/admin/plugins": AdminPluginsPage,
+    "/admin/mcp": AdminMCPPage,
+    "/admin/ecommerce/agent": EcommerceAgentConfigPage,
+    "/admin/ecommerce/library": EcommerceManagementPage,
+    "/admin/ecommerce/library/skills": EcommerceManagementPage,
+    "/admin/ecommerce/library/categories": EcommerceManagementPage,
+    "/admin/workbench-tools": WorkbenchToolsPage,
+    "/admin/prompt-templates": StoryboardPromptsPage,
+    "/admin/official-assets": AdminOfficialAssetsPage,
+    "/admin/official-asset-recommendations": AdminOfficialAssetRecommendationsPage,
+    "/admin/discover-canvases": AdminDiscoverCanvasesPage,
+    "/admin/pose-library": PoseLibraryAdminPage,
+    "/admin/announcements": AnnouncementsPage,
+    "/admin/banner-announcements": BannerAnnouncementsPage,
+    "/admin/feedbacks": AdminFeedbacksPage,
+    "/admin/settings/appearance": AppearanceSettingsPage,
+    "/admin/settings/features": FeatureAvailabilityPage,
+    "/admin/settings/access": AccessSettingsPage,
+    "/admin/settings/sms": SMSSettingsPage,
+    "/admin/settings/email": EmailSettingsPage,
+    "/admin/settings/drawing-engine": DrawingEngineSettingsPage,
+    "/admin/settings/storage": StorageSettingsPage,
+    "/admin/resources": StorageResourcesPage,
+    "/admin/settings/ark-private-assets": ArkPrivateAssetsSettingsPage,
+    "/admin/settings/database-backup": DatabaseBackupSettingsPage,
+    "/admin/settings/runtime-policy": RuntimePolicySettingsPage,
+    "/admin/settings/response-interception": ResponseInterceptionSettingsPage,
+    "/admin/settings/third-party": ThirdPartySettingsPage,
+    "/admin/settings/system-update": SystemUpdatePage,
+});
 const UserLayout = preloadableLazy(() => import("@/layouts/user-layout"));
 const TeamsPage = preloadableLazy(() => import("@/pages/teams"));
 const TeamWorkspacePage = preloadableLazy<object>(() => import("@/pages/teams").then((module) => ({ default: module.TeamWorkspacePage })));
@@ -376,7 +425,7 @@ const routes: RouteObject[] = [
                     { path: "agent-lessons", element: <AgentLessonsPage /> },
                     { path: "resources", element: <StorageResourcesPage /> },
                     { path: "credit-operations", element: <CreditOperationsPage /> },
-                    { path: "redemption-codes", element: <RedemptionCodesPage /> },
+                    { path: "redemption-codes", element: <AdminPaymentsPage /> },
                     { path: "referral", element: <AdminReferralPage /> },
                     { path: "tasks", element: <TaskMonitorPage /> },
                     { path: "batch-video", element: <BatchVideoSettingsPage /> },
