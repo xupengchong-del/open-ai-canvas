@@ -18,6 +18,9 @@ import (
 
 const BundleVersion = "2.1.0"
 
+// TargetList 是支持的 skill 安装目标，供 CLI 帮助与报错复用。
+const TargetList = "claude|codex|cursor|openclaw|antigravity|workbuddy|doubao"
+
 type AgentDef struct {
 	ID           string
 	Name         string
@@ -71,6 +74,23 @@ var supportedAgents = []AgentDef{
 		MCPSupported: true,
 		MCPRelPath:   filepath.Join(".gemini", "antigravity", "mcp_config.json"),
 		MCPFormat:    "json",
+	},
+	{
+		ID:           "workbuddy",
+		Name:         "WorkBuddy",
+		DetectDirs:   []string{".workbuddy"},
+		SkillRelDir:  filepath.Join(".workbuddy", "skills", "yingce-bridge"),
+		MCPSupported: true,
+		MCPRelPath:   filepath.Join(".workbuddy", "mcp.json"),
+		MCPFormat:    "json",
+	},
+	{
+		// 豆包只接收 skill（本地 CLI/远程 MCP 另行配置），不写本地 stdio mcpServers。
+		ID:           "doubao",
+		Name:         "豆包",
+		DetectDirs:   []string{"DoubaoWork"},
+		SkillRelDir:  filepath.Join("DoubaoWork", "skills", "yingce-bridge"),
+		MCPSupported: false,
 	},
 }
 
@@ -227,7 +247,7 @@ func InstallSkillPack(ctx context.Context, store *identity.Store, homeOverride, 
 	} else {
 		a, ok := findAgent(target)
 		if !ok {
-			return nil, fmt.Errorf("不支持的目标 Agent: %s（可选：claude | codex | cursor | openclaw | antigravity | all）", target)
+			return nil, fmt.Errorf("不支持的目标 Agent: %s（可选：%s | all）", target, strings.ReplaceAll(TargetList, "|", " | "))
 		}
 		targets = []AgentDef{a}
 	}
@@ -547,6 +567,7 @@ description: 通过 yingce-bridge CLI（短别名 yc）与本地 stdio MCP 操�
 4. **先探模型 schema，再填参数**：不确定支持画幅/时长/分辨率时，先执行 `+"`yc model list`"+` 与 `+"`yc model schema <modelId>`"+`，不要凭记忆猜参数。
 5. **高消耗与删除操作必须二次确认**：启动整部短剧流水线（`+"`yc drama start`"+`）、批量重试失败视频或删除节点前，向用户简要汇报将要执行的操作与当前积分余额。
 6. **严禁触碰凭证文件**：不要读取或打印 `+"`~/.yingce-bridge/`"+` 中的密钥、Token 或私钥文件。
+7. **生成前先确认**：用 `+"`yingce-bridge canvas generate`"+`（MCP: `+"`yingce_run_generation`"+`）触发生成前先用 `+"`yc model schema`"+` 核对参数；视频或批量生成先向用户确认模型、数量与时长，不要重复提交。
 
 ## 按场景查阅参考手册
 - 全量 CLI 命令表：`+"`references/cli-reference.md`"+`
@@ -565,7 +586,7 @@ description: 通过 yingce-bridge CLI（短别名 yc）与本地 stdio MCP 操�
 - 账号与余额：`+"`yc account whoami`"+` | `+"`yc account balance`"+` | `+"`yc logout [--remote]`"+`
 - 上下文：`+"`yc context show`"+` | `+"`yc canvas use <id>`"+` | `+"`yc drama use <id>`"+`
 - 画布：`+"`yc canvas list`"+` | `+"`yc canvas create --title <标题> [--use]`"+` | `+"`yc canvas get [id] [--summary|--full]`"+`
-- 画布节点：`+"`yc canvas node get [id] <nodeId>`"+` | `+"`yc canvas node add [id] --type <t> --title <标题> [--content-file f] [--upload f] [--after nid] [--connect-from nid]`"+` | `+"`yc canvas node update`"+` | `+"`yc canvas node delete`"+` | `+"`yc canvas connect`"+` | `+"`yc canvas batch --file ops.json`"+`
+- 画布节点：`+"`yc canvas node get [id] <nodeId>`"+` | `+"`yc canvas node add [id] --type <t> --title <标题> [--content-file f] [--upload f] [--after nid] [--connect-from nid]`"+` | `+"`yc canvas node update`"+` | `+"`yc canvas node delete`"+` | `+"`yc canvas connect`"+` | `+"`yc canvas batch --file ops.json`"+` | `+"`yc canvas generate --mode image|video --model <模型> --prompt <提示词> [--node <id>] [--options JSON] [--wait]`"+`
 - 短剧：`+"`yc drama list`"+` | `+"`yc drama get [id]`"+` | `+"`yc drama episodes [id]`"+` | `+"`yc drama episode get [id] <epId|epNum>`"+` | `+"`yc drama casts [id]`"+` | `+"`yc drama create --name <名> --file <正文>`"+` | `+"`yc drama start|pause|retry [id]`"+`
 - 资源与素材：`+"`yc resource list`"+` | `+"`yc resource get <id>`"+` | `+"`yc resource download <id> -o <dir>`"+` | `+"`yc resource upload <file>`"+` | `+"`yc asset list`"+`
 - 模型与任务：`+"`yc model list [--capability text|image|video]`"+` | `+"`yc model schema <modelId>`"+` | `+"`yc task get <taskId> [--wait]`"+`

@@ -12,12 +12,12 @@ import (
 
 func runSkill(ctx context.Context, args []string, opts outputOpts) error {
 	if len(args) == 0 {
-		return badArgs("用法: yingce-bridge skill <install|status> [--target claude|codex|cursor|openclaw|antigravity|all]")
+		return badArgs("用法: yingce-bridge skill <install|status> [--target %s|all]", skillinstall.TargetList)
 	}
 	switch args[0] {
 	case "install", "install-self":
 		fs := flag.NewFlagSet("skill install", flag.ContinueOnError)
-		target := fs.String("target", "all", "目标 Agent: claude | codex | cursor | openclaw | antigravity | all")
+		target := fs.String("target", "all", "目标 Agent: "+strings.ReplaceAll(skillinstall.TargetList, "|", " | ")+" | all")
 		server := fs.String("server", "", "可选：指定影策服务域名")
 		if err := fs.Parse(args[1:]); err != nil {
 			return badArgs("%v", err)
@@ -74,7 +74,7 @@ func runSkill(ctx context.Context, args []string, opts outputOpts) error {
 
 func runMCPConfig(args []string, opts outputOpts) error {
 	fs := flag.NewFlagSet("mcp-config", flag.ContinueOnError)
-	installTarget := fs.String("install", "", "直接写入目标 Agent 的 MCP 配置：claude | codex | cursor | antigravity")
+	installTarget := fs.String("install", "", "直接写入目标 Agent 的 MCP 配置：claude | codex | cursor | antigravity | workbuddy")
 	if err := fs.Parse(args); err != nil {
 		return badArgs("%v", err)
 	}
@@ -102,6 +102,6 @@ func runMCPConfig(args []string, opts outputOpts) error {
 			"claude":     fmt.Sprintf(`claude mcp add --scope user --transport stdio yingce -- %q mcp`, exe),
 		})
 	}
-	fmt.Printf("Codex CLI:\n  codex mcp add yingce -- %q mcp\n\nClaude Code:\n  claude mcp add --scope user --transport stdio yingce -- %q mcp\n\n也可直接一键写入：\n  yingce-bridge mcp-config --install <claude|codex|cursor|antigravity>\n", exe, exe)
+	fmt.Printf("Codex CLI:\n  codex mcp add yingce -- %q mcp\n\nClaude Code:\n  claude mcp add --scope user --transport stdio yingce -- %q mcp\n\n也可直接一键写入：\n  yingce-bridge mcp-config --install <claude|codex|cursor|antigravity|workbuddy>\n", exe, exe)
 	return nil
 }

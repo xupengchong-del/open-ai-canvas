@@ -16,6 +16,9 @@ type BridgeTokenResponse = app.BridgeTokenResponse
 type BridgeWhoAmIResponse = app.BridgeWhoAmIResponse
 type BridgeWalletBalance = app.BridgeWalletBalance
 type BridgeCreateCanvasRequest = app.BridgeCreateCanvasRequest
+
+// BridgeGenerationRequest 是桥接设备在画布上直接触发生成的请求。
+type BridgeGenerationRequest = app.BridgeGenerationRequest
 type BridgeGetCanvasOptions = app.BridgeGetCanvasOptions
 type BridgeDramaActionRequest = app.BridgeDramaActionRequest
 type BridgeSkillFile = app.BridgeSkillFile

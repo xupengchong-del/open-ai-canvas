@@ -174,6 +174,7 @@ services:
     volumes:
       - $DATA_DIR/ops/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - $DATA_DIR/ops/certs:/etc/nginx/certs:ro
+      - $DATA_DIR/ops/downloads:/usr/share/nginx/html/downloads:ro
     depends_on:
       web:
         condition: service_started
@@ -209,6 +210,19 @@ server {
     client_max_body_size 1024m;
 
     add_header Referrer-Policy "no-referrer" always;
+
+    # 自签证书原样下载，供同事先信任再访问 HTTPS。
+    location = /downloads/yingce-nas.crt {
+        alias /etc/nginx/certs/server.crt;
+        default_type application/x-x509-ca-cert;
+    }
+
+    # 本地安装包静态下载（yingce-bridge、Go 等），目录在 ops/downloads。
+    location /downloads/ {
+        alias /usr/share/nginx/html/downloads/;
+        autoindex off;
+        add_header Cache-Control "public, max-age=3600";
+    }
 
     location / {
         # 用变量形式触发运行时解析（写死域名时 nginx 只在启动时解析一次）
@@ -250,15 +264,16 @@ $(prelude)
 set -e
 
 echo '--- 目录 ---'
-d mkdir -p "\$APP" "\$DATA/ops/certs" "\$DATA/updater"
+d mkdir -p "\$APP" "\$DATA/ops/certs" "\$DATA/ops/downloads" "\$DATA/updater"
 # 群晖共享文件夹默认带 Windows ACL：容器内会把文件看成 000 权限。
 # 对代码目录与 ops 目录清掉 ACL，子文件才按普通 Linux 权限继承。
 synoacltool -del "\$APP" >/dev/null 2>&1 || true
 synoacltool -del "\$DATA/ops" >/dev/null 2>&1 || true
 synoacltool -del "\$DATA/ops/certs" >/dev/null 2>&1 || true
+synoacltool -del "\$DATA/ops/downloads" >/dev/null 2>&1 || true
 synoacltool -del "\$DATA/updater" >/dev/null 2>&1 || true
 # 去掉 ACL 后真实模式是 000，必须显式恢复，否则连 cd 都进不去。
-d chmod 755 "\$APP" "\$DATA" "\$DATA/ops" "\$DATA/ops/certs" "\$DATA/updater" 2>/dev/null || true
+d chmod 755 "\$APP" "\$DATA" "\$DATA/ops" "\$DATA/ops/certs" "\$DATA/ops/downloads" "\$DATA/updater" 2>/dev/null || true
 d chown -R "\$(id -un)":users "\$APP" "\$DATA" 2>/dev/null || true
 
 echo '--- 代码 ---'
