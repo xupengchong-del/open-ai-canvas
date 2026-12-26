@@ -158,10 +158,10 @@ func printUsage() {
   yc task get <taskId> [--wait] [--interval 3s] [--timeout 10m]
 
 Agent 技能、MCP 与守护进程:
-  yc skill install --target <claude|codex|cursor|openclaw|antigravity|all> [--server <url>]
+  yc skill install --target <claude|codex|cursor|openclaw|antigravity|workbuddy|doubao|all> [--server <url>]
   yc skill status                       检测本机 AI Agent、Skill 版本与 MCP 接入状态
   yc mcp                                以 stdio MCP 暴露全量影策工作台工具
-  yc mcp-config [--install <claude|codex|cursor|antigravity>]
+  yc mcp-config [--install <claude|codex|cursor|antigravity|workbuddy>]
   yc start / desktop-serve / status / doctor / grant / update / version`)
 }
 

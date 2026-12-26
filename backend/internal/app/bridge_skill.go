@@ -37,7 +37,7 @@ description: 通过 yingce-bridge CLI（短别名 yc）与 MCP 操作在线影�
 ## 1. 六大执行铁律（必须遵守）
 
 1. **先查状态与余额，再做写/收费操作**：开工或启动短剧前，先运行 `+"`yingce-bridge account whoami --json`"+` 与 `+"`yingce-bridge account balance --json`"+`，余额紧张或大规模批产前先提示用户。
-2. **先探模型 Schema，严禁盲猜参数**：涉及生图/生视频模型、画幅、时长、分辨率时，先执行 `+"`yingce-bridge model list --json`"+` 与 `+"`yingce-bridge model schema <modelId> --json`"+`。
+2. **先探模型 Schema，严禁盲猜参数**：涉及生图/生视频模型、画幅、时长、分辨率时，先执行 `+"`yingce-bridge model list --json`"+` 与 `+"`yingce-bridge model schema <modelId> --json`"+`。需要在画布上直接生成时用 `+"`yingce-bridge canvas generate`"+`（MCP: `+"`yingce_run_generation`"+`）；视频或批量生成前先向用户确认模型、数量与时长，不要重复提交。
 3. **修改画布必带乐观锁**：改画布前先拉取最新 `+"`revision`"+`；若返回 `+"`409`"+` 冲突，必须重新 `+"`canvas get --summary`"+` 核对合并后再重试，禁止盲目覆盖。
 4. **长文本严禁直接拼进 Shell 引号**：剧本、分镜、多行提示词必须通过 `+"`--content-file <path>`"+` 或 stdin `+"`--content -`"+` 传入，防止引号/换行转义破坏。
 5. **CLI 与 MCP 智能选路**：单次轻查询可用 MCP 工具；批量建节点（`+"`canvas batch`"+`）、大文件上传下载（`+"`resource upload/download`"+`）、长文本写入、异步等待（`+"`task get --wait`"+`）与本地脚本联动优先走 CLI（统一加 `+"`--json`"+`）。
@@ -64,6 +64,8 @@ yingce-bridge canvas node get [canvasId] <nodeId> --json
 yingce-bridge canvas node add [canvasId] --type text --title "镜01" --content-file ./shot1.txt --auto-layout --json
 yingce-bridge canvas node add [canvasId] --type image --title "主角定妆" --upload ./hero.png --connect-from <prevNodeId> --json
 yingce-bridge canvas batch [canvasId] --file ./ops.json --json
+yingce-bridge canvas generate --mode image --model <模型> --prompt "提示词" --node <nodeId> --wait --json
+yingce-bridge canvas generate --mode video --model <模型> --prompt "提示词" --title "镜01" --wait --json
 `+"```"+`
 
 ### 短剧项目、资源库与模型探查
@@ -150,6 +152,7 @@ func bridgeSkillCLIReference(origin string) string {
 | 画布 | `+"`canvas node get [canvasId] <nodeId>`"+` | 精准读取单个节点完整正文与资源 |
 | 画布 | `+"`canvas node add [canvasId] --type <t> --title <标题> [...]`"+` | 新增节点（支持 `+"`--content-file`"+`、`+"`--upload`"+`、`+"`--resource`"+`、`+"`--after`"+`、`+"`--connect-from`"+`） |
 | 画布 | `+"`canvas node update / delete`"+`、`+"`canvas connect`"+`、`+"`canvas batch --file ops.json`"+` | 更新、删除、连线或原子批量修改 |
+| 画布 | `+"`canvas generate --mode image\\|video --model <模型> --prompt <提示词> [--node <id>] [--options JSON] [--wait]`"+` | 在画布上直接触发生成并回绑节点 |
 | 短剧 | `+"`drama list / get / episodes / episode get / casts`"+` | 查询短剧项目、分集剧本分镜与角色场景定妆 |
 | 短剧 | `+"`drama create --name <名> --file <正文> [--format novel\\|script\\|storyboard] [--start]`"+` | 创建短剧草稿或直接开工 |
 | 短剧 | `+"`drama start / pause / retry [--scope all\\|images\\|videos]`"+` | 启动、暂停或一键重试失败项 |
@@ -188,6 +191,12 @@ func bridgeSkillCanvasPlaybook() string {
 - 第一步先 ` + "`yingce-bridge canvas get <id> --summary --json`" + ` 查看节点目录与 ` + "`revision`" + `。
 - 只需查看某几个长剧本节点时，用 ` + "`yingce-bridge canvas node get <id> <nodeId> --json`" + ` 精准读取，避免把整画布几十个节点塞爆上下文。
 - 需要完整备份或做全量图分析时，用 ` + "`--full --out ./canvas-dump.json`" + ` 落盘后按需检索。
+
+## 4. 在画布上直接生成（等价 LibTV --run）
+1. 先查模型参数：` + "`yingce-bridge model schema <modelId> --json`" + `
+2. 已有节点触发生成：` + "`yingce-bridge canvas generate --mode image --node n_shot1 --model <模型> --prompt \"提示词\" --wait --json`" + `
+3. 自动新建节点并生成：` + "`yingce-bridge canvas generate --mode video --title \"镜01\" --model <模型> --prompt \"提示词\" --wait --json`" + `
+4. 模型参数用 ` + "`--options '{\"size\":\"16:9\"}'`" + ` 传入；视频与批量生成前先向用户确认模型、数量与时长。
 
 ## 3. 处理 409 版本冲突
 若网页端同时编辑导致 ` + "`409`" + `：

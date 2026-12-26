@@ -10,13 +10,14 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"yingce/bridge/internal/cloudapi"
 )
 
 func runCanvas(ctx context.Context, args []string, opts outputOpts) error {
 	if len(args) == 0 {
-		return badArgs("用法: yingce-bridge canvas <list|create|use|get|node|connect|batch>")
+		return badArgs("用法: yingce-bridge canvas <list|create|use|get|node|connect|batch|generate>")
 	}
 	switch args[0] {
 	case "list", "ls":
@@ -33,6 +34,8 @@ func runCanvas(ctx context.Context, args []string, opts outputOpts) error {
 		return runCanvasConnect(ctx, args[1:], opts)
 	case "batch":
 		return runCanvasBatch(ctx, args[1:], opts)
+	case "generate", "run":
+		return runCanvasGenerate(ctx, args[1:], opts)
 	default:
 		return badArgs("未知 canvas 子命令: %s", args[0])
 	}
@@ -616,5 +619,89 @@ func runCanvasBatch(ctx context.Context, args []string, opts outputOpts) error {
 		return nil
 	}
 	fmt.Printf("批量操作成功: applied=%s rev=%s\n", strFromMap(res, "applied"), strFromMap(res, "revision"))
+	return nil
+}
+
+// runCanvasGenerate 在画布上创建生成任务并回绑节点；--node 省略时自动新建图片/视频节点。
+func runCanvasGenerate(ctx context.Context, args []string, opts outputOpts) error {
+	fs := flag.NewFlagSet("canvas generate", flag.ContinueOnError)
+	mode := fs.String("mode", "image", "生成模式：image | video")
+	model := fs.String("model", "", "模型（模型 key、逻辑模型 ID 或标签）")
+	prompt := fs.String("prompt", "", "提示词（也可用 --prompt-file）")
+	promptFile := fs.String("prompt-file", "", "从文件读取提示词（传 - 读 stdin）")
+	nodeID := fs.String("node", "", "可选：绑定到已有节点；省略时自动新建节点")
+	title := fs.String("title", "", "可选：自动新建节点时的标题")
+	optionsJSON := fs.String("options", "", "可选：模型参数 JSON，如 '{\"size\":\"16:9\"}'")
+	wait := fs.Bool("wait", false, "等待任务进入终态")
+	interval := fs.Duration("interval", 3*time.Second, "轮询间隔")
+	timeout := fs.Duration("timeout", 10*time.Minute, "等待超时上限")
+	if err := fs.Parse(args); err != nil {
+		return badArgs("%v", err)
+	}
+	if strings.TrimSpace(*model) == "" {
+		return badArgs("请指定 --model")
+	}
+	text, err := readContentSource(*prompt, *promptFile)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(text) == "" {
+		return badArgs("请提供提示词（--prompt 或 --prompt-file）")
+	}
+	options := map[string]any{}
+	if raw := strings.TrimSpace(*optionsJSON); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &options); err != nil {
+			return badArgs("解析 --options 失败: %v", err)
+		}
+	}
+	store, client, err := newCloudClient()
+	if err != nil {
+		return err
+	}
+	explicit := ""
+	if fs.NArg() > 0 {
+		explicit = fs.Arg(0)
+	}
+	canvasID := cloudapi.ResolveCanvasID(store.Dir(), explicit)
+	if canvasID == "" {
+		return badArgs("未指定画布 ID")
+	}
+	if strings.ToLower(strings.TrimSpace(*mode)) != "image" && strings.ToLower(strings.TrimSpace(*mode)) != "video" {
+		return badArgs("--mode 必须是 image 或 video")
+	}
+	body := map[string]any{
+		"mode":    strings.ToLower(strings.TrimSpace(*mode)),
+		"model":   strings.TrimSpace(*model),
+		"prompt":  text,
+		"options": options,
+	}
+	if v := strings.TrimSpace(*nodeID); v != "" {
+		body["nodeId"] = v
+	}
+	if v := strings.TrimSpace(*title); v != "" {
+		body["title"] = v
+	}
+	raw, err := client.DoRaw(ctx, http.MethodPost, "/canvases/"+url.PathEscape(canvasID)+"/generate", body)
+	if err != nil {
+		return err
+	}
+	var res map[string]any
+	_ = json.Unmarshal(raw, &res)
+	task, _ := res["task"].(map[string]any)
+	taskID := strFromMap(task, "id")
+	if *wait && taskID != "" {
+		return runTask(ctx, []string{"get", taskID, "--wait", "--interval", interval.String(), "--timeout", timeout.String()}, opts)
+	}
+	if opts.JSON {
+		return printRawJSON(raw)
+	}
+	if opts.Quiet {
+		fmt.Println(taskID)
+		return nil
+	}
+	fmt.Printf("已提交生成任务: task=%s node=%s rev=%s status=%s\n", taskID, strFromMap(res, "nodeId"), strFromMap(res, "revision"), strFromMap(task, "status"))
+	if taskID != "" {
+		fmt.Printf("查看结果: yc task get %s --wait\n", taskID)
+	}
 	return nil
 }

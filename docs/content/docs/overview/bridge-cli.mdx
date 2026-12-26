@@ -1,13 +1,13 @@
 ---
 title: 本地连接与 CLI / Agent 接入（yingce-bridge）
-description: yingce-bridge v2.1 全能 CLI（短别名 yc）、18 个 stdio MCP 工具、6 大主流 AI Agent 对接指南与全量命令参数参考
+description: yingce-bridge v2.1 全能 CLI（短别名 yc）、19 个 stdio MCP 工具、6 大主流 AI Agent 对接指南与全量命令参数参考
 ---
 
 # 本地连接与 CLI / Agent 接入（yingce-bridge v2.1）
 
 `yingce-bridge`（短别名 `yc`）是影策的轻量桌面客户端与命令行工具，支持两类双向协同：
 
-1. **本地 AI Agent / 脚本 → 在线影策工作台**：通过 `yc` CLI、多文件 Skill Pack 与 18 个 stdio MCP 工具查询账号与积分余额、创建和编排画布节点、操控短剧生产流水线、上传下载媒体资源以及动态查询模型 Schema。
+1. **本地 AI Agent / 脚本 → 在线影策工作台**：通过 `yc` CLI、多文件 Skill Pack 与 19 个 stdio MCP 工具查询账号与积分余额、创建和编排画布节点、操控短剧生产流水线、上传下载媒体资源以及动态查询模型 Schema。
 2. **在线影策 Agent → 本地电脑**：通过主动 WSS 长连接，在本地划定的信任范围内调用本机剪映草稿、ComfyUI、本地知识库（RAG）、本地 MCP 与受控 Shell，路径与密钥绝不上传云端。
 
 > **网页内交互式文档**：登录影策后访问 `/bridge` 可直接在线切换不同 Agent 查看自动填入当前站点域名的复制命令，并支持按分类与关键词实时搜索全部 CLI 参数。
@@ -54,7 +54,7 @@ yc account balance
 
 ## 二、不同 AI Agent 对接指南
 
-所有本地 AI Agent 共用同一套本机绑定凭证。支持 **多文件 Skill Pack**（`SKILL.md` + 5 份按需加载的 `references/*.md`）与 **18 个 stdio MCP 工具** 两种互补方式：
+所有本地 AI Agent 共用同一套本机绑定凭证。支持 **多文件 Skill Pack**（`SKILL.md` + 5 份按需加载的 `references/*.md`）与 **19 个 stdio MCP 工具** 两种互补方式：
 
 | Agent | Skill Pack 安装目录 | MCP 配置文件位置 | 推荐接入命令 |
 | --- | --- | --- | --- |
@@ -62,6 +62,8 @@ yc account balance
 | **Codex CLI** | `~/.agents/skills/yingce-bridge/` | `~/.codex/config.toml` (`[mcp_servers.yingce]`) | `yc skill install --target codex && yc mcp-config --install codex` |
 | **Cursor** | `~/.cursor/skills/yingce-bridge/` | `~/.cursor/mcp.json` (`mcpServers.yingce`) | `yc skill install --target cursor && yc mcp-config --install cursor` |
 | **Antigravity** | `~/.gemini/antigravity/skills/yingce-bridge/` | `~/.gemini/antigravity/mcp_config.json` | `yc skill install --target antigravity && yc mcp-config --install antigravity` |
+| **WorkBuddy** | `~/.workbuddy/skills/yingce-bridge/` | `~/.workbuddy/mcp.json` (`mcpServers.yingce`) | `yc skill install --target workbuddy && yc mcp-config --install workbuddy` |
+| **豆包** | `~/DoubaoWork/skills/yingce-bridge/` | 豆包使用远程 MCP，不接本地 stdio | `yc skill install --target doubao` |
 | **Windsurf** | `~/.agents/skills/yingce-bridge/` | `~/.codeium/windsurf/mcp_config.json` | `yc skill install --target codex` + 手动写入 `mcp_config.json` |
 | **OpenClaw / 通用 Agent** | `~/.openclaw/skills/yingce-bridge/` | 无需配置（CLI-First `--json` 模式） | `yc skill install --target openclaw`（或 `--target all`） |
 
@@ -160,7 +162,7 @@ yc skill status
 
 也可直接拉取公开 JSON 技能包：`GET https://your-yingce-domain/api/bridge/download/skill-bundle.json`。
 
-### 7. `yingce-bridge mcp` 暴露的 18 个 stdio MCP 工具
+### 7. `yingce-bridge mcp` 暴露的 19 个 stdio MCP 工具
 
 | 工具名 | 模块 | 参数与类型 | 说明 |
 | --- | --- | --- | --- |
@@ -170,6 +172,7 @@ yc skill status
 | `yingce_create_canvas` | 画布 | `title: string, description?: string` | 新建在线画布 |
 | `yingce_get_canvas` | 画布 | `canvasId: string, mode?: 'summary'\|'full', nodeId?: string` | 摘要/全量/单节点精准读取 |
 | `yingce_apply_canvas_ops` | 画布 | `canvasId: string, expectedRevision?: int, ops: Op[]` | 原子批量增删改节点与连线（1~25 项） |
+| `yingce_run_generation` | 画布 | `canvasId: string, mode: 'image'\| 'video', model: string, prompt: string, nodeId?: string, options?: object, title?: string` | 在画布上直接触发图片/视频生成并回绑节点（省略 nodeId 时自动新建节点） |
 | `yingce_list_dramas` | 短剧 | `status?: string, page?: int, limit?: int` | 列出短剧项目与制作进度 |
 | `yingce_get_drama` | 短剧 | `dramaId: string` | 获取短剧详情与分集状态汇总 |
 | `yingce_get_drama_episode` | 短剧 | `dramaId: string, episodeRef: string` | 读取单集剧本、剧情段与分镜镜头（支持集号如 `'1'`） |
@@ -412,6 +415,25 @@ yc canvas connect --from n_ep1 --to n_shot_01
 yc canvas batch --file ./storyboard-ops.json --rev 3 --json
 ```
 
+#### `yc canvas generate [canvasId]`
+在画布上直接触发图片/视频生成（等价于在画布节点上点「生成」）：创建任务并把任务绑定到节点；`--node` 省略时自动新建一个图片/视频节点。
+
+| 参数 | 类型 | 必填 / 默认 | 说明 |
+| --- | --- | --- | --- |
+| `[canvasId]` | `string` | 默认上下文 | 目标画布 ID |
+| `--mode` | `enum` | 默认 `image` | `image` \| `video` |
+| `--model` | `string` | **必填** | 模型（模型 key、逻辑模型 ID 或标签；先 `yc model list` / `yc model schema`） |
+| `--prompt` / `--prompt-file` | `string` / `path` | 二选一 | 提示词（`--prompt-file -` 读 stdin） |
+| `--node` | `string` | 可选 | 绑定到已有节点；省略时自动新建节点 |
+| `--title` | `string` | 可选 | 自动新建节点时的标题 |
+| `--options` | `json` | 可选 | 模型参数 JSON，如 `'{"size":"16:9","count":1}'` |
+| `--wait` | `boolean` | 默认 `false` | 等待任务进入终态（等价 `yc task get <id> --wait`） |
+
+```bash
+yc canvas generate --mode image --model gpt-image-2.6-sunburst-4k --prompt "雨夜霓虹街头" --node n_shot1 --wait --json
+yc canvas generate --mode video --model "高效全能系列/seedance-2.6-flash(...)" --title "镜01" --prompt "镜头缓缓推进" --wait --json
+```
+
 ---
 
 ### 3. 短剧制作流水线
@@ -535,7 +557,7 @@ yc task get task_01abc --wait --interval 5s --timeout 15m --json
 | `yc skill install`（`install-self`） | `--target enum(claude\|codex\|cursor\|openclaw\|antigravity\|all)=all`，`--server url` | `yc skill install --target all` |
 | `yc skill status` | 全局 `--json` | `yc skill status --json` |
 | `yc mcp` | 无（stdio MCP 服务器） | `yingce-bridge mcp` |
-| `yc mcp-config` | `--install enum(claude\|codex\|cursor\|antigravity)` | `yc mcp-config --install cursor` |
+| `yc mcp-config` | `--install enum(claude\|codex\|cursor\|antigravity\|workbuddy)` | `yc mcp-config --install cursor` |
 | `yc grant show` | 无 | `yc grant show` |
 | `yc grant add-root <alias> <path>` | `<alias> string`，`<path> path`，`--shell bool` | `yc grant add-root work ~/Movies/yingce --shell` |
 | `yc grant shell <mode>` | `<mode> enum(off\|workspace_confirm\|trusted_presets)` | `yc grant shell workspace_confirm` |

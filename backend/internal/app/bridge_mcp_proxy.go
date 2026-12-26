@@ -316,14 +316,21 @@ func (s *Service) BridgeMCPGetTask(device *model.BridgeDevice, taskID string) (m
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{
+	out := map[string]any{
 		"id":       task.ID,
 		"type":     task.Type,
 		"status":   task.Status,
 		"stage":    task.Stage,
 		"progress": task.Progress,
 		"error":    task.Error,
-	}, nil
+	}
+	if strings.TrimSpace(task.ResultJSON) != "" {
+		var result any
+		if json.Unmarshal([]byte(task.ResultJSON), &result) == nil {
+			out["result"] = result
+		}
+	}
+	return out, nil
 }
 
 func toSliceMap(v any) []map[string]any {

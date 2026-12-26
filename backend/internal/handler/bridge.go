@@ -506,6 +506,20 @@ func RegisterBridgeRoutes(r *gin.RouterGroup, svc *service.Service) {
 			}
 			ok(c, item)
 		}))
+		g.POST("/canvases/:id/generate", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
+			var req service.BridgeGenerationRequest
+			if err := c.ShouldBindJSON(&req); err != nil {
+				failBind(c, err)
+				return
+			}
+			item, err := svc.BridgeRunGeneration(dev, c.Param("id"), req)
+			if err != nil {
+				failService(c, err)
+				return
+			}
+			ok(c, item)
+		}))
 		g.GET("/canvases/:id", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
 			item, err := svc.BridgeGetCanvasWithOptions(dev, c.Param("id"), service.BridgeGetCanvasOptions{
 				Mode:   c.Query("mode"),
