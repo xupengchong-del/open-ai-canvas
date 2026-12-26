@@ -504,11 +504,6 @@ export function fetchAdminChannelModels(channelId: string) {
     return http.post<AdminChannelModelPreview>(`/admin/channels/${encodeURIComponent(channelId)}/models/fetch`);
 }
 
-/** 重新读取上游价格目录，刷新渠道已有模型的上游价备注（本地费用功能）。 */
-export function syncAdminChannelModelUpstreamPrices(channelId: string) {
-    return http.post<{ updated: number }>(`/admin/channels/${encodeURIComponent(channelId)}/models/sync-upstream-prices`);
-}
-
 export function importAdminChannelModels(channelId: string, models: string[]) {
     return http.post<{ models: string[]; added: number }>(`/admin/channels/${encodeURIComponent(channelId)}/models/import`, { models });
 }

@@ -22,6 +22,7 @@ export type AdminOSSSetting = {
     hasSessionToken: boolean;
     pathStyle: boolean;
     allowUserS3: boolean;
+    videoStorageTarget?: "local" | "oss";
     publicBaseUrl: string;
     pathPrefix: string;
     testedAt?: string;

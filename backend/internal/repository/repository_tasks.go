@@ -39,7 +39,9 @@ func (r *Repository) TaskForUser(userID string, id string) (*model.Task, error) 
 	return &task, nil
 }
 
-func (r *Repository) TasksForUserIDs(userID string, ids []string) ([]model.Task, error) {
+// TaskBriefsForUserIDs 只读进度字段，供批量视频任务列表刷新用；上游的
+// TasksForUserIDs 返回完整任务 map，两者各自保留给原调用方。
+func (r *Repository) TaskBriefsForUserIDs(userID string, ids []string) ([]model.Task, error) {
 	if len(ids) == 0 {
 		return []model.Task{}, nil
 	}

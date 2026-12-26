@@ -2,6 +2,7 @@ package repository
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +13,17 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+// ErrAssetBusinessReferenced 表示素材仍被项目、镜头或候选等业务引用。
+var ErrAssetBusinessReferenced = errors.New("素材仍被业务记录引用")
+
+// AssetBusinessReferenceError 携带事务内复查到的业务引用来源，供上层生成可读提示。
+type AssetBusinessReferenceError struct {
+	References []ResourceDirectReference
+}
+
+func (e *AssetBusinessReferenceError) Error() string { return ErrAssetBusinessReferenced.Error() }
+func (e *AssetBusinessReferenceError) Unwrap() error { return ErrAssetBusinessReferenced }
 
 // ResourceReferenceDocument 是资源删除校验使用的只读业务文档快照。
 // repository 只按用户范围读取记录；JSON 中的资源引用合同由 service 统一解释。
@@ -315,12 +327,26 @@ func (r *Repository) ResourceReferenceSnapshotExcludingAssets(userID string, exc
 		snapshot.Documents = append(snapshot.Documents, ResourceReferenceDocument{Kind: "任务日志", ID: taskLog.ID, Title: taskLog.Message, PrimaryJSON: taskLog.Payload, TaskStatus: taskStatuses[taskLog.TaskID]})
 	}
 
-	var results []model.Result
-	if err := r.db.Select("id", "task_id", "kind", "url", "payload").Where("user_id = ?", userID).Find(&results).Error; err != nil {
-		return snapshot, err
-	}
-	for _, result := range results {
-		snapshot.Documents = append(snapshot.Documents, ResourceReferenceDocument{Kind: "任务结果", ID: result.ID, Title: result.Kind, PrimaryJSON: result.URL, SecondaryJSON: result.Payload, TaskStatus: taskStatuses[result.TaskID]})
+	// 任务结果在 SQL 中按资源 ID 分批过滤；resourceIDs 为空时跳过，避免读取用户全部结果。
+	for start := 0; start < len(resourceIDs); start += resourceReferenceQueryChunk {
+		chunk := resourceIDs[start:min(start+resourceReferenceQueryChunk, len(resourceIDs))]
+		conditions := make([]string, 0, len(chunk)*2)
+		args := make([]interface{}, 0, len(chunk)*2)
+		for _, resourceID := range chunk {
+			pattern := "%" + resourceID + "%"
+			conditions = append(conditions, "url LIKE ? OR payload LIKE ?")
+			args = append(args, pattern, pattern)
+		}
+		var results []model.Result
+		if err := r.db.Select("id", "task_id", "kind", "url", "payload").
+			Where("user_id = ?", userID).
+			Where("("+strings.Join(conditions, " OR ")+")", args...).
+			Find(&results).Error; err != nil {
+			return snapshot, err
+		}
+		for _, result := range results {
+			snapshot.Documents = append(snapshot.Documents, ResourceReferenceDocument{Kind: "任务结果", ID: result.ID, Title: result.Kind, PrimaryJSON: result.URL, SecondaryJSON: result.Payload, TaskStatus: taskStatuses[result.TaskID]})
+		}
 	}
 
 	var projects []model.Project
@@ -743,9 +769,26 @@ func (r *Repository) DeleteAssetsAndResources(userID string, assetIDs []string, 
 					return err
 				}
 			}
-		} else if err := New(tx).RequireNoCanvasHistoryReferences(resourceIDs); err != nil {
-			// 受保护删除不得让任何画布历史快照失效。
-			return err
+		} else {
+			if r.Dialect() == "postgres" && len(resourceIDs) > 0 {
+				var lockedResources []model.Resource
+				if err := tx.Select("id").Where("id IN ?", resourceIDs).Order("id").Clauses(clause.Locking{Strength: "UPDATE"}).Find(&lockedResources).Error; err != nil {
+					return err
+				}
+			}
+			if err := New(tx).RequireNoCanvasHistoryReferences(resourceIDs); err != nil {
+				// 受保护删除不得让任何画布历史快照失效。
+				return err
+			}
+			references, err := New(tx).taskResourceReferences(userID, resourceIDs)
+			if err != nil {
+				return err
+			}
+			for _, reference := range references {
+				if reference.BlocksAssetDelete() {
+					return ErrResourceCleanupStillReferenced
+				}
+			}
 		}
 		versionIDs := tx.Model(&model.AssetVersion{}).Select("id").Where("asset_id IN ?", assetIDs)
 		if err := tx.Where("asset_version_id IN (?)", versionIDs).Delete(&model.ShotAssetReference{}).Error; err != nil {

@@ -13,6 +13,8 @@ export type ChannelModel = {
     channelLabel?: string;
     tags?: ModelTag[];
     description?: string;
+    /** 上游价格摘要，仅后台可见：不进入公开目录，创作端模型选择器读不到。 */
+    upstreamPriceNote?: string;
     sortOrder?: number;
     icon: string;
     capability: "text" | "image" | "video" | "audio" | "";
@@ -33,6 +35,7 @@ export type ChannelModel = {
     referenceVideoBilling?: boolean;
     capabilityVersion?: number;
     capabilityConfig?: import("@/lib/model-capabilities").ModelCapabilityConfig;
+    availability?: import("@/services/api/logical-models").PublicChannelModelAvailability;
     priceTiers: ChannelModelPriceTier[];
     createdAt: string;
     updatedAt: string;
@@ -147,6 +150,11 @@ export type BatchChannelModelUpdate = {
 
 export function listAdminChannels(params: AdminListParams = {}) {
     return http.get<{ channels: ModelChannel[]; total: number; page: number; pageSize: number }>("/admin/channels", { params });
+}
+
+/** 重新读取上游价格目录，刷新渠道已有模型的上游价备注（本地费用功能）。 */
+export function syncAdminChannelModelUpstreamPrices(channelId: string) {
+    return http.post<{ updated: number }>(`/admin/channels/${encodeURIComponent(channelId)}/models/sync-upstream-prices`);
 }
 
 export function createAdminChannel(input: Partial<ModelChannel> & { useGlobalConcurrency?: boolean }) {
