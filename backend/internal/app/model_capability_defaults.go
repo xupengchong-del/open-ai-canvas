@@ -84,6 +84,8 @@ func DefaultImageCapabilityConfig(protocol string, modelName string) *ImageCapab
 		// OpenAI Images 只收 WIDTHxHEIGHT：默认配置声明了 1K/2K/4K，就必须自带档位换算表，
 		// 否则运行时换算会被静默跳过（见 imageSizePresetMissing），实际出图档位与所选档位不一致。
 		image.Size.Presets = openAIImageDefaultSizePresets()
+		// 默认不启用分辨率选择，按 1k 档位换算画幅比例。
+		image.Size.DefaultTier = "1k"
 	case "km-kemei-seedream":
 		image.References.MaxImages = 10
 		image.References.MaskSupported = false

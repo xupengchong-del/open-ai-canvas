@@ -403,3 +403,34 @@ func TestImageParametersDisabledResolutionRejectsAmbiguousPixels(t *testing.T) {
 		t.Fatal("runtime selected first preset")
 	}
 }
+
+// 默认 openai-image 模板（关闭分辨率、imageResolution 字段被禁用、未填默认档）保存后，
+// 比例选项仍应按 1k 档位换算，而不是因缺少默认档位在运行时被整体丢弃。
+func TestImageParametersDisabledResolutionWithoutDefaultTierUses1kTier(t *testing.T) {
+	disabled := false
+	profile := DefaultModelCapabilityConfigForModel("openai-image", "gpt-image-2.6-sunburst")
+	profile.Image.Parameters = []protocol.ImageParameter{
+		{Name: "size", Label: "画幅 / 尺寸", Type: "string", Binding: "aspectRatio", Encoding: "pixels", Enabled: ptr(true), Values: []any{"auto", "16:9", "1824x1024", "2752x1536", "3840x2160"}, Default: "1:1"},
+		{Name: "imageResolution", Label: "分辨率", Type: "string", Binding: "resolution", Enabled: &disabled},
+	}
+	profile.Image.Size = ImageSizeConfig{
+		Parameter: "aspect_ratio", Values: []string{"auto", "16:9", "1824x1024", "2752x1536", "3840x2160"}, Default: "1:1",
+		Presets: []ImageSizePreset{
+			{Tier: "1k", Ratio: "16:9", Width: 1824, Height: 1024, Size: "1824x1024"},
+			{Tier: "2k", Ratio: "16:9", Width: 2752, Height: 1536, Size: "2752x1536"},
+			{Tier: "4k", Ratio: "16:9", Width: 3840, Height: 2160, Size: "3840x2160"},
+		},
+	}
+	profile.Image.Resolution = ImageResolutionConfig{}
+	projectImageParameters(profile.Image)
+	if got := resolveImageTaskSize(profile.Image, "openai-image", "16:9", "auto"); got != "1824x1024" {
+		t.Fatalf("resolveImageTaskSize = %q, want 1824x1024", got)
+	}
+	config := providerConfig{InterfaceType: "openai-image", Size: "16:9", ImageParameters: map[string]any{"size": "16:9"}}
+	if err := applyImageParameterValues(&config, profile.Image); err != nil {
+		t.Fatal(err)
+	}
+	if config.Size != "1824x1024" || config.ImageParameters["size"] != "1824x1024" {
+		t.Fatalf("pixel mapping = %#v", config)
+	}
+}

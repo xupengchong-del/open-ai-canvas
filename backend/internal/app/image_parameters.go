@@ -276,20 +276,40 @@ func singleImageSizeTier(image *ImageCapabilityConfig) (string, bool) {
 	tier := image.Size.Presets[0].Tier
 	for _, preset := range image.Size.Presets {
 		if preset.Tier != tier {
+			// 显式声明了 imageResolution 但未启用且没有默认档时（默认模板保存或历史数据），
+			// 与前端初始化一致回退到 1k；从未声明分辨率的像素配置仍按歧义拒绝。
+			if declaresImageResolutionParameter(image) && hasImageSizePresetTier(image.Size.Presets, "1k") {
+				return "1k", true
+			}
 			return "", false
 		}
 	}
 	return tier, true
 }
 
+func declaresImageResolutionParameter(image *ImageCapabilityConfig) bool {
+	for _, field := range image.Parameters {
+		if field.Name == "imageResolution" {
+			return true
+		}
+	}
+	return false
+}
+
+func hasImageSizePresetTier(presets []ImageSizePreset, tier string) bool {
+	for _, preset := range presets {
+		if preset.Tier == tier {
+			return true
+		}
+	}
+	return false
+}
+
 func activeImageSizePresets(image *ImageCapabilityConfig) []ImageSizePreset {
 	if image.Parameters == nil || image.Resolution.Supported {
 		return image.Size.Presets
 	}
-	declaresResolution := false
-	for _, field := range image.Parameters {
-		declaresResolution = declaresResolution || field.Name == "imageResolution"
-	}
+	declaresResolution := declaresImageResolutionParameter(image)
 	// A model with only exact pixel sizes has no independent resolution switch.
 	// Preserve every configured pixel group; only an explicitly disabled field
 	// selects one default group.
