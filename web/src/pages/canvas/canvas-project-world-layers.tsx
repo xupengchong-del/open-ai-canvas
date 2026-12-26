@@ -7,14 +7,16 @@ import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { canvasConnectionPath, CanvasConnectionBeam, ConnectionPath } from "@/components/canvas/canvas-connections";
 import { CanvasFrameNode } from "@/components/canvas/canvas-frame-node";
 import { CanvasNode } from "@/components/canvas/canvas-node";
+import type { CanvasReferencePickState } from "@/components/canvas/canvas-reference-picker";
 import { useCanvasVisualNode } from "@/components/canvas/canvas-node-resize-motion";
 import type { CanvasConnectionApproach } from "@/lib/canvas/canvas-connection-tilt";
+import { CANVAS_SCREEN_CONTROL_SCALE, registerCanvasScreenControl } from "@/lib/canvas/canvas-live-viewport";
 import type { CanvasBatchConnectionPreview } from "@/lib/canvas/canvas-batch-connection";
 import { batchCellAnchor, BATCH_COLUMN_HEADER_HEIGHT, BATCH_TABLE_HEADER_HEIGHT, parseBatchCellHandle, type BatchScroll } from "@/lib/canvas/canvas-batch-references";
 import { sortCanvasNodesByStackOrder, type CanvasNodeStackOrder } from "@/lib/canvas/canvas-node-stack-order";
 import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
 import { isFrameNode } from "@/lib/canvas/canvas-frame";
-import type { CanvasNodeRenderLOD } from "@/lib/canvas/canvas-node-lod";
+import { CANVAS_BATCH_PREVIEW_LIMIT, type CanvasNodeRenderLOD } from "@/lib/canvas/canvas-node-lod";
 import type { CanvasSpatialBounds } from "@/lib/canvas/canvas-spatial-index";
 import { useCanvasProgressiveNodeMount } from "./use-canvas-progressive-node-mount";
 import type { CanvasDisplayConnection, CanvasFolderStyle, CanvasFolderTheme, CanvasNodeData, Position, SelectionBox } from "@/types/canvas";
@@ -28,6 +30,7 @@ type CanvasProjectWorldLayersProps = {
     connectionLayerBounds: { left: number; top: number; width: number; height: number };
     displayConnections: CanvasDisplayConnection[];
     selectedConnectionId: string | null;
+    selectedConnectionIds?: Set<string>;
     relatedConnectionIds: Set<string>;
     scriptScrollTopById: Record<string, number>;
     batchScrollById?: Record<string, BatchScroll>;
@@ -56,6 +59,8 @@ type CanvasProjectWorldLayersProps = {
     batchMotionById: Map<string, { x: number; y: number; index: number }>;
     showImageInfo: boolean;
     resourceReferenceByNodeId: Map<string, CanvasResourceReference>;
+    referencePickStates?: ReadonlyMap<string, CanvasReferencePickState>;
+    onPickReference?: (nodeId: string) => void;
     mentionReferencesByNodeId: Map<string, CanvasResourceReference[]>;
     mediaEffectsDisabledNodeId?: string | null;
     selectedNodeBounds: NodeBounds;
@@ -65,6 +70,7 @@ type CanvasProjectWorldLayersProps = {
     selectionBoundsElementRef: RefObject<HTMLDivElement | null>;
     renderCanvasNodeContent: (node: CanvasNodeData) => ReactNode;
     onConnectionSelect: (connectionId: string) => void;
+    onConnectionDelete: (connectionId: string) => void;
     onConnectionContextMenu: (event: ReactMouseEvent<SVGPathElement>, connectionId: string) => void;
     onNodeMouseDown: (event: ReactMouseEvent, nodeId: string) => void;
     onNodeHoverStart: (nodeId: string) => void;
@@ -123,11 +129,13 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
             visibleNodes
                 .filter((node) => node.metadata?.isBatchRoot)
                 .map((node): [string, CanvasNodeData[]] => {
-                    const children = (node.metadata?.batchChildIds || [])
-                        .filter((id) => id !== node.metadata?.primaryImageId)
-                        .map((id) => props.nodeById.get(id))
-                        .filter((child): child is CanvasNodeData => Boolean(child && child.metadata?.batchRootId === node.id))
-                        .slice(0, 5);
+                    const children: CanvasNodeData[] = [];
+                    for (const id of node.metadata?.batchChildIds || []) {
+                        if (id === node.metadata?.primaryImageId) continue;
+                        const child = props.nodeById.get(id);
+                        if (child?.metadata?.batchRootId === node.id) children.push(child);
+                        if (children.length === CANVAS_BATCH_PREVIEW_LIMIT) break;
+                    }
                     // 子图对象未变时沿用旧数组，避免挂载/视口变化让所有批次封面重渲染。
                     const current = previous.get(node.id);
                     return [node.id, current && current.length === children.length && children.every((child, index) => child === current[index]) ? current : children];
@@ -150,24 +158,27 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                 viewBox={`${props.connectionLayerBounds.left} ${props.connectionLayerBounds.top} ${props.connectionLayerBounds.width} ${props.connectionLayerBounds.height}`}
                 style={{ left: props.connectionLayerBounds.left, top: props.connectionLayerBounds.top, width: props.connectionLayerBounds.width, height: props.connectionLayerBounds.height, pointerEvents: "none", zIndex: 0 }}
             >
-                {props.displayConnections.map(({ connection, from, to }) => (
-                    <ConnectionPath
-                        key={connection.id}
-                        connection={connection}
-                        from={from}
-                        to={to}
-                        fromScrollTop={props.scriptScrollTopById[from.id] || 0}
-                        toScrollTop={props.scriptScrollTopById[to.id] || 0}
-                        fromBatchScroll={props.batchScrollById?.[from.id]}
-                        toBatchScroll={props.batchScrollById?.[to.id]}
-                        active={props.selectedConnectionId === connection.id || props.relatedConnectionIds.has(connection.id)}
-                        visualMode="hover-only"
-                        // 拖动预览由 Leafer 图形层逐帧同步；隐藏这层静态 SVG 描边，避免两套位置叠出残影。
-                        hideVisual={props.isNodeDragging}
-                        onSelect={() => props.onConnectionSelect(connection.id)}
-                        onContextMenu={(event) => props.onConnectionContextMenu(event, connection.id)}
-                    />
-                ))}
+                {!props.referencePickStates &&
+                    props.displayConnections.map(({ connection, from, to }) => (
+                        <ConnectionPath
+                            key={connection.id}
+                            connection={connection}
+                            from={from}
+                            to={to}
+                            fromScrollTop={props.scriptScrollTopById[from.id] || 0}
+                            toScrollTop={props.scriptScrollTopById[to.id] || 0}
+                            fromBatchScroll={props.batchScrollById?.[from.id]}
+                            toBatchScroll={props.batchScrollById?.[to.id]}
+                            active={props.selectedConnectionId === connection.id || props.selectedConnectionIds?.has(connection.id) || props.relatedConnectionIds.has(connection.id)}
+                            selected={props.selectedConnectionId === connection.id || props.selectedConnectionIds?.has(connection.id)}
+                            visualMode="hover-only"
+                            // 拖动预览由 Leafer 图形层逐帧同步；隐藏这层静态 SVG 描边，避免两套位置叠出残影。
+                            hideVisual={props.isNodeDragging}
+                            onSelect={() => props.onConnectionSelect(connection.id)}
+                            onDelete={() => props.onConnectionDelete(connection.id)}
+                            onContextMenu={(event) => props.onConnectionContextMenu(event, connection.id)}
+                        />
+                    ))}
             </svg>
 
             {orderedVisibleNodes.map((node) =>
@@ -203,6 +214,7 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                         isFocusRelated={props.activeNodeId === node.id}
                         isConnectionTarget={props.connectionTargetNodeId === node.id || props.batchConnectionPreview?.targetNodeId === node.id}
                         isConnecting={props.isConnecting}
+                        hideConnectionRails={props.selectedNodeIds.size > 1}
                         connectionApproach={props.connectionApproach?.nodeId === node.id ? props.connectionApproach.point : undefined}
                         forceInputMounted={Boolean(props.batchConnectionPreview)}
                         batchCount={props.batchChildCountById.get(node.id) || 0}
@@ -216,6 +228,8 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                         showImageInfo={props.showImageInfo}
                         disableMediaEffects={props.mediaEffectsDisabledNodeId === node.id}
                         resourceLabel={props.resourceReferenceByNodeId.get(node.id)}
+                        referencePickState={props.referencePickStates?.get(node.id)}
+                        onPickReference={props.onPickReference}
                         mentionReferences={props.mentionReferencesByNodeId.get(node.id) || EMPTY_RESOURCE_REFERENCES}
                         renderNodeContent={props.renderCanvasNodeContent}
                         drawingProjectId={props.projectId}
@@ -241,9 +255,9 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                 ),
             )}
 
-            {!props.isNodeDragging ? <BatchConnectionTails {...props} /> : null}
+            {!props.referencePickStates && !props.isNodeDragging ? <BatchConnectionTails {...props} /> : null}
 
-            {props.selectedNodeBounds && !props.selectionBox ? (
+            {!props.referencePickStates && props.selectedNodeBounds && !props.selectionBox ? (
                 <div
                     ref={props.selectionBoundsElementRef}
                     data-canvas-selection-bounds
@@ -256,7 +270,7 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                     }}
                 >
                     {props.batchSourceNodeIds.length > 0 ? (
-                        <BatchConnectionHandle scale={viewportScale} count={props.batchSourceNodeIds.length} active={Boolean(props.batchConnectionPreview)} onPointerDown={(event) => props.onStartBatchConnection(event, props.batchSourceNodeIds)} />
+                        <BatchConnectionHandle count={props.batchSourceNodeIds.length} active={Boolean(props.batchConnectionPreview)} onPointerDown={(event) => props.onStartBatchConnection(event, props.batchSourceNodeIds)} />
                     ) : null}
                 </div>
             ) : null}
@@ -297,7 +311,7 @@ const BatchConnectionTails = memo(function BatchConnectionTails(props: CanvasPro
                                 scroll={scroll}
                                 fromScrollTop={props.scriptScrollTopById[item.from.id] || 0}
                                 fromBatchScroll={props.batchScrollById?.[item.from.id]}
-                                active={props.selectedConnectionId === item.connection.id || props.relatedConnectionIds.has(item.connection.id)}
+                                active={props.selectedConnectionId === item.connection.id || props.selectedConnectionIds?.has(item.connection.id) || props.relatedConnectionIds.has(item.connection.id)}
                             />
                         ))}
                     </svg>
@@ -329,20 +343,21 @@ function BatchConnectionTail({ item, top, scroll, fromScrollTop, fromBatchScroll
     );
 }
 
-function BatchConnectionHandle({ scale, count, active, onPointerDown }: { scale: number; count: number; active: boolean; onPointerDown: (event: ReactPointerEvent) => void }) {
+function BatchConnectionHandle({ count, active, onPointerDown }: { count: number; active: boolean; onPointerDown: (event: ReactPointerEvent) => void }) {
     const { t } = useTranslation();
-    const inverseScale = 1 / Math.max(scale, 0.05);
     const buttonStyle: CSSProperties = {
-        right: -18 * inverseScale,
+        right: 0,
         top: "50%",
-        width: 30 * inverseScale,
-        height: 30 * inverseScale,
+        width: 30,
+        height: 30,
+        transform: `${CANVAS_SCREEN_CONTROL_SCALE} translateX(18px)`,
         background: active ? "var(--workspace-accent)" : "var(--workspace-surface-strong)",
         borderColor: active ? "var(--workspace-accent)" : "var(--workspace-border)",
         color: active ? "var(--workspace-accent-foreground)" : "var(--foreground)",
     };
     return (
         <button
+            ref={registerCanvasScreenControl}
             type="button"
             data-canvas-no-zoom
             data-icon-only
@@ -352,7 +367,7 @@ function BatchConnectionHandle({ scale, count, active, onPointerDown }: { scale:
             aria-label={t("canvasPage.worldLayers.batchConnect", { count })}
             onPointerDown={onPointerDown}
         >
-            <Link2 style={{ width: 14 * inverseScale, height: 14 * inverseScale }} strokeWidth={2} />
+            <Link2 size={14} strokeWidth={2} />
             <span className="sr-only">{t("canvasPage.worldLayers.connectNodes", { count })}</span>
         </button>
     );

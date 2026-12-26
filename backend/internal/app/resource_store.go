@@ -84,17 +84,17 @@ func (s *Service) uploadResource(userID string, header *multipart.FileHeader, ki
 	if existing != nil {
 		return s.retryStoredResource(userID, existing, kind, mimeType, header.Size, file)
 	}
-	day, err := s.reserveUserUploadQuota(userID, header.Size)
+	reservationID, err := s.reserveUserUploadQuota(userID, header.Size)
 	if err != nil {
 		return nil, err
 	}
-	resource, stored, err := s.storeResource(userID, kind, header.Filename, mimeType, header.Size, width, height, durationMs, file, uploadKey, forceLocal)
+	resource, stored, err := s.storeResource(userID, kind, header.Filename, mimeType, header.Size, width, height, durationMs, file, uploadKey, forceLocal, reservationID)
 	if err != nil {
-		s.releaseUserUploadQuota(userID, day, header.Size)
+		s.releaseUserUploadQuota(userID, reservationID, header.Size)
 	} else if stored {
-		s.commitUserUploadQuota(userID, header.Size)
+		s.commitUserUploadQuota(userID, header.Size, reservationID)
 	} else {
-		s.releaseUserUploadQuota(userID, day, header.Size)
+		s.releaseUserUploadQuota(userID, reservationID, header.Size)
 	}
 	return resource, err
 }
@@ -102,7 +102,14 @@ func (s *Service) uploadResource(userID string, header *multipart.FileHeader, ki
 // UploadResourceFile 接收已完整落盘的本地文件（分片上传合并后调用）。
 // 它与 UploadResource 共享资源幂等、媒体探测、配额和持久化语义。
 func (s *Service) UploadResourceFile(userID string, fileName string, size int64, kind string, width int, height int, durationMs int64, file io.ReadSeeker, uploadIdentity ...string) (*model.Resource, error) {
-	return s.uploadResourceFile(userID, "", fileName, size, kind, width, height, durationMs, file, uploadIdentity...)
+	return s.uploadResourceFileMode(userID, "", fileName, size, kind, width, height, durationMs, file, false, uploadIdentity...)
+}
+
+// UploadGeneratedResourceFile 保存由任务或工具产出的新文件。这类文件不属于
+// 用户主动发起的上传，不能取得跨线资格，容量不足时必须在写对象前拒绝。
+// 本地增强：生成视觉资源按生成存储策略强制落本地，不受 OSS 通用开关影响。
+func (s *Service) UploadGeneratedResourceFile(userID string, fileName string, size int64, kind string, width int, height int, durationMs int64, file io.ReadSeeker, uploadIdentity ...string) (*model.Resource, error) {
+	return s.uploadResourceFileMode(userID, "", fileName, size, kind, width, height, durationMs, file, true, uploadIdentity...)
 }
 
 func (s *Service) UploadReservedResourceFile(userID, reservationID, fileName string, size int64, kind string, width, height int, durationMs int64, file io.ReadSeeker, uploadIdentity ...string) (*model.Resource, error) {
@@ -118,6 +125,10 @@ func (s *Service) UploadReservedResourceFile(userID, reservationID, fileName str
 }
 
 func (s *Service) uploadResourceFile(userID, reservationID, fileName string, size int64, kind string, width int, height int, durationMs int64, file io.ReadSeeker, uploadIdentity ...string) (*model.Resource, error) {
+	return s.uploadResourceFileMode(userID, reservationID, fileName, size, kind, width, height, durationMs, file, false, uploadIdentity...)
+}
+
+func (s *Service) uploadResourceFileMode(userID, reservationID, fileName string, size int64, kind string, width int, height int, durationMs int64, file io.ReadSeeker, generated bool, uploadIdentity ...string) (*model.Resource, error) {
 	if file == nil || size <= 0 {
 		return nil, BadAuthRequest("请选择要上传的文件")
 	}
@@ -135,29 +146,35 @@ func (s *Service) uploadResourceFile(userID, reservationID, fileName string, siz
 	}
 	kind = uploadedResourceKind(mimeType)
 	forceLocal := s.uploadForcesLocalStorage(kind)
+	if generated && isGeneratedVisualKind(kind) {
+		forceLocal = s.isGeneratedVisualStorageTargetLocal()
+	}
 	if existing != nil {
-		if reservationID != "" {
-			if err := s.ReleaseChunkUploadSession(userID, reservationID); err != nil {
-				return nil, err
-			}
-		}
-		return s.retryStoredResource(userID, existing, kind, mimeType, size, file)
+		// 分片完成失败后整传重试沿用同一预留；先释放再申请会让另一条上传
+		// 在窗口内抢走跨线资格，导致已获准的文件无法提交。
+		return s.retryStoredResourceMode(userID, existing, kind, mimeType, size, file, generated, reservationID)
 	}
 	if reservationID != "" {
 		resource, _, err := s.storeResource(userID, kind, fileName, mimeType, size, width, height, durationMs, file, uploadKey, forceLocal, reservationID)
 		return resource, err
 	}
-	day, err := s.reserveChunkedUploadQuota(userID, size)
+	var reserve func(string, int64) (string, error)
+	if generated {
+		reserve = s.reserveGeneratedResourceQuota
+	} else {
+		reserve = s.reserveChunkedUploadQuota
+	}
+	reservationID, err = reserve(userID, size)
 	if err != nil {
 		return nil, err
 	}
-	resource, stored, err := s.storeResource(userID, kind, fileName, mimeType, size, width, height, durationMs, file, uploadKey, forceLocal)
+	resource, stored, err := s.storeResource(userID, kind, fileName, mimeType, size, width, height, durationMs, file, uploadKey, forceLocal, reservationID)
 	if err != nil {
-		s.releaseUserUploadQuota(userID, day, size)
+		s.releaseUserUploadQuota(userID, reservationID, size)
 	} else if stored {
-		s.commitUserUploadQuota(userID, size)
+		s.commitUserUploadQuota(userID, size, reservationID)
 	} else {
-		s.releaseUserUploadQuota(userID, day, size)
+		s.releaseUserUploadQuota(userID, reservationID, size)
 	}
 	return resource, err
 }
@@ -219,17 +236,17 @@ func (s *Service) storeFetchedResource(userID string, existing *model.Resource, 
 	if existing != nil {
 		return s.retryStoredResource(userID, existing, kind, mimeType, size, bytes.NewReader(data))
 	}
-	day, err := s.reserveUserUploadQuota(userID, size)
+	reservationID, err := s.reserveUserUploadQuota(userID, size)
 	if err != nil {
 		return nil, err
 	}
-	resource, stored, err := s.storeResource(userID, kind, fileName, mimeType, size, width, height, durationMs, bytes.NewReader(data), uploadKey, s.uploadForcesLocalStorage(kind))
+	resource, stored, err := s.storeResource(userID, kind, fileName, mimeType, size, width, height, durationMs, bytes.NewReader(data), uploadKey, s.uploadForcesLocalStorage(kind), reservationID)
 	if err != nil {
-		s.releaseUserUploadQuota(userID, day, size)
+		s.releaseUserUploadQuota(userID, reservationID, size)
 	} else if stored {
-		s.commitUserUploadQuota(userID, size)
+		s.commitUserUploadQuota(userID, size, reservationID)
 	} else {
-		s.releaseUserUploadQuota(userID, day, size)
+		s.releaseUserUploadQuota(userID, reservationID, size)
 	}
 	return resource, err
 }
@@ -405,7 +422,9 @@ func (s *Service) storeResourceWithWriter(userID string, kind string, fileName s
 		return nil, true, errors.Join(err, fmt.Errorf("清理已上传资源对象失败：%w", cleanupErr))
 	}
 	s.recordActivity(userID, "resource", 1)
-	s.maybeStartPlaybackTranscode(&resource)
+	if transcodeErr := s.maybeStartPlaybackTranscode(&resource); transcodeErr != nil {
+		log.Printf("start playback transcode failed: resource=%s error=%v", resource.ID, transcodeErr)
+	}
 	return &resource, true, nil
 }
 
@@ -447,6 +466,10 @@ func (s *Service) storeResourceObject(resource *model.Resource, fileName string,
 }
 
 func (s *Service) retryStoredResource(userID string, resource *model.Resource, kind string, mimeType string, size int64, body io.Reader) (*model.Resource, error) {
+	return s.retryStoredResourceMode(userID, resource, kind, mimeType, size, body, false)
+}
+
+func (s *Service) retryStoredResourceMode(userID string, resource *model.Resource, kind string, mimeType string, size int64, body io.Reader, generated bool, reservationIDs ...string) (*model.Resource, error) {
 	if resource == nil {
 		return nil, errors.New("资源不存在")
 	}
@@ -477,7 +500,17 @@ func (s *Service) retryStoredResource(userID string, resource *model.Resource, k
 	resource.Status = model.ResourceStatusPending
 	resource.Error = ""
 	resource.UpdatedAt = time.Now()
-	day, err := s.reserveRetryUploadQuota(userID, size)
+	reservationID := ""
+	if len(reservationIDs) > 0 {
+		reservationID = reservationIDs[0]
+	}
+	if reservationID == "" {
+		if generated {
+			reservationID, err = s.reserveGeneratedResourceQuota(userID, size)
+		} else {
+			reservationID, err = s.reserveRetryUploadQuota(userID, size)
+		}
+	}
 	if err != nil {
 		resource.Status = model.ResourceStatusFailed
 		resource.Error = err.Error()
@@ -491,7 +524,7 @@ func (s *Service) retryStoredResource(userID string, resource *model.Resource, k
 	etag, err = s.storeResourceObject(resource, "", body)
 	resource.UpdatedAt = time.Now()
 	if err != nil {
-		s.releaseRetryUploadQuota(userID, day, size)
+		s.releaseRetryUploadQuota(userID, reservationID, size)
 		resource.Status = model.ResourceStatusFailed
 		resource.Error = err.Error()
 		if saveErr := s.repo.SaveResource(resource); saveErr != nil {
@@ -501,8 +534,8 @@ func (s *Service) retryStoredResource(userID string, resource *model.Resource, k
 	}
 	resource.Status = model.ResourceStatusReady
 	resource.ETag = etag
-	if err := s.saveResourceWithinStorageLimit(resource, ""); err != nil {
-		s.releaseRetryUploadQuota(userID, day, size)
+	if err := s.saveResourceWithinStorageLimit(resource, reservationID); err != nil {
+		s.releaseRetryUploadQuota(userID, reservationID, size)
 		resource.Status = model.ResourceStatusFailed
 		resource.Error = "保存资源重试就绪状态失败"
 		if saveErr := s.repo.SaveResource(resource); saveErr != nil {

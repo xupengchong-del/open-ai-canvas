@@ -16,7 +16,7 @@ describe("注册服务协议", () => {
         expect(submitIndex).toBeGreaterThan(agreementIndex);
         expect(source).toContain("[agreementAccepted, setAgreementAccepted] = useState(false)");
         expect(source).toContain("(Boolean(pending) && !agreementAccepted)");
-        expect(source).toContain("if (submitting || retryCountdown > 0) return;");
+        expect(source).toMatch(/if \([^\n]*retryCountdown > 0[^\n]*\) return;/);
     });
 
     test("一体表单注册与 Linux.do 注册传递同意状态", () => {
@@ -68,7 +68,7 @@ describe("注册服务协议", () => {
 
     test("公开认证设置暴露协议字段，管理接口可回传协议正文", () => {
         const auth = read("services/api/auth.ts");
-        const wallet = read("services/api/wallet.ts");
+        const wallet = read("services/api/admin-settings.ts");
         const panel = read("pages/admin/components/access-settings-panel.tsx");
 
         expect(auth).toContain("agreementTitle?: string;");

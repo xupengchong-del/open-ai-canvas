@@ -31,6 +31,8 @@ export type RuntimeLimits = {
     recycleBinRetentionDays?: number;
 };
 
+export type HomeHallMode = "inspirations" | "discover" | "both";
+
 export type FeatureAvailability = {
     welcomeEnabled: boolean;
     shortDramaEnabled: boolean;
@@ -47,6 +49,8 @@ export type FeatureAvailability = {
     batchVideoEnabled: boolean;
     ecommerceEnabled: boolean;
     ecommerceVideoEnabled: boolean;
+    localBridgeEnabled: boolean;
+    homeHallMode: HomeHallMode;
     configured?: boolean;
     updatedBy?: string;
     updatedAt?: string;
@@ -68,6 +72,8 @@ export const defaultFeatureAvailability: FeatureAvailability = {
     batchVideoEnabled: true,
     ecommerceEnabled: false,
     ecommerceVideoEnabled: false,
+    localBridgeEnabled: false,
+    homeHallMode: "inspirations",
 };
 
 type UserStore = {

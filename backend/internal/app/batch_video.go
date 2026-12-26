@@ -1029,7 +1029,7 @@ func (s *Service) ListBatchVideoJobs(userID, projectID, status string, page, pag
 			taskIDs = append(taskIDs, job.CurrentTaskID)
 		}
 	}
-	tasks, err := s.repo.TasksForUserIDs(userID, taskIDs)
+	tasks, err := s.repo.TaskBriefsForUserIDs(userID, taskIDs)
 	if err != nil {
 		return nil, err
 	}

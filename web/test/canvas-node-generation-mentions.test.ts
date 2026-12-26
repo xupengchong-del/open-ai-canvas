@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
-import { buildNodeGenerationContext } from "../src/components/canvas/canvas-node-generation";
-import { buildCanvasResourceReferences, getGenerationResourceNodes, normalizeCanvasNodeMentionTokens } from "../src/lib/canvas/canvas-resource-references";
+import { buildNodeGenerationContext, buildNodeGenerationInputs } from "../src/components/canvas/canvas-node-generation";
+import { buildCanvasNodeMentionReferenceMap, buildCanvasResourceInputResolver, buildCanvasResourceReferences, getGenerationResourceNodes, normalizeCanvasNodeMentionTokens } from "../src/lib/canvas/canvas-resource-references";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "../src/types/canvas";
 
 function node(id: string, type: CanvasNodeType, content: string): CanvasNodeData {
@@ -33,6 +33,21 @@ function connection(fromNodeId: string, toNodeId = "target"): CanvasConnection {
 }
 
 describe("canvas node generation position mentions", () => {
+    test("共享连线索引时保持上游顺序，单独图片只在编辑引用中包含自身", () => {
+        const a = node("a", CanvasNodeType.Image, "data:image/png;base64,AA==");
+        const b = node("b", CanvasNodeType.Image, "data:image/png;base64,AQ==");
+        const target = targetNode();
+        const nodes = [a, b, target];
+        const connections = [connection("b"), connection("a")];
+        const resolve = buildCanvasResourceInputResolver(nodes, connections);
+        expect(buildNodeGenerationInputs(target.id, nodes, connections, resolve).map((input) => input.nodeId)).toEqual(["b", "a"]);
+        expect(buildCanvasResourceReferences(nodes, connections, a.id, [], resolve).map((ref) => ref.nodeId)).toEqual(["a"]);
+        const mentions = buildCanvasNodeMentionReferenceMap(nodes, connections, nodes, resolve);
+        expect(mentions.get(target.id)?.map((ref) => ref.nodeId)).toEqual(["b", "a"]);
+        expect(mentions.get(a.id)).toEqual([]);
+        expect(buildNodeGenerationInputs(a.id, nodes, connections, resolve)).toEqual([]);
+    });
+
     test("角色卡三视图可解析图片别名，编辑器与生成统一显示角色引用", () => {
         const target = targetNode();
         const character = node("character", CanvasNodeType.Text, "");
@@ -171,7 +186,9 @@ describe("canvas node generation position mentions", () => {
 
     test("无法解析的画布引用会阻止静默降级为文生图", () => {
         const target = targetNode();
-        expect(() => buildNodeGenerationContext(target.id, [target], [], "将 @图片1 图片变清晰", [])).toThrow("@图片1 没有对应的画布资源");
+        for (const mention of ["@图片1", "@音频1", "@视频1"]) {
+            expect(() => buildNodeGenerationContext(target.id, [target], [], `引用 ${mention} 生成`, [])).toThrow(`${mention} 没有对应的画布资源`);
+        }
     });
 
     test("同一个 @图片1 在换线后自动指向新的第一张图片", () => {

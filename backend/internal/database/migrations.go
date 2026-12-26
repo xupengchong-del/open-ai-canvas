@@ -71,6 +71,11 @@ func (schemaMigration) TableName() string { return "schema_migrations" }
 
 type yingceSchemaMigration schemaMigration
 
+// yingceSchemaMigrations 是上游「官方/定制迁移分表」方案的清单。本地采用独立号段
+// 90001-90008 + checksum，不使用分表；此空切片仅为让上游专属测试
+// official_split_migration_test.go（已 t.Skip）通过编译，不参与运行时迁移。
+var yingceSchemaMigrations = []migration{}
+
 func (yingceSchemaMigration) TableName() string { return "yingce_schema_migrations" }
 
 type migration struct {
@@ -461,6 +466,87 @@ var schemaMigrations = []migration{
 		return nil
 	}},
 	{version: 119, name: "creative_mcp_market_templates", checksum: "sha256:creative-mcp-market-templates-v119", apply: seedCreativeMCPMarketTemplates},
+	{version: 120, name: "drama_batch_pipeline", checksum: "sha256:drama-batch-pipeline-v120", apply: func(tx *gorm.DB) error {
+		for _, field := range []struct {
+			entity any
+			name   string
+		}{
+			{&model.DramaJob{}, "AutoRetry"}, {&model.DramaJob{}, "RetryLimit"}, {&model.DramaJob{}, "NextRetryAt"},
+			{&model.DramaEpisode{}, "Passthrough"}, {&model.DramaShot{}, "SourceNumber"}, {&model.DramaShot{}, "DeleteAfter"}, {&model.DramaSegment{}, "ReferenceOrderJSON"},
+		} {
+			if !tx.Migrator().HasColumn(field.entity, field.name) {
+				if err := tx.Migrator().AddColumn(field.entity, field.name); err != nil {
+					return err
+				}
+			}
+		}
+		if !tx.Migrator().HasIndex(&model.DramaShot{}, "DeleteAfter") {
+			return tx.Migrator().CreateIndex(&model.DramaShot{}, "DeleteAfter")
+		}
+		return nil
+	}},
+	{version: 121, name: "discover_canvases", checksum: "sha256:discover-canvases-v121-20261205", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.DiscoverCanvas{}, &model.DiscoverCanvasLike{}, &model.DiscoverCanvasClone{})
+	}},
+	{version: 122, name: "resource_objects", checksum: "sha256:resource-objects-v122", apply: migrateResourceObjects},
+	{version: 123, name: "canvas_transfer", checksum: "sha256:canvas-transfer-v123", apply: migrateCanvasTransfer},
+	{version: 124, name: "task_resource_references", checksum: "sha256:task-resource-references-v124", apply: migrateTaskResourceReferences},
+	{version: 125, name: "payment_reconciliation_bill_import", checksum: "sha256:payment-reconciliation-bill-import-v125", apply: migratePaymentReconciliationBillImport},
+	{version: 126, name: "database_backup_jobs", checksum: "sha256:database-backup-jobs-v126", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.DatabaseBackup{})
+	}},
+	// ---- 上游 127..131（v1.9.2+70）迁移，保留本地 90001..90008 号段 ----
+	{version: 127, name: "drama_episode_warnings", checksum: "sha256:drama-episode-warnings-v127", apply: func(tx *gorm.DB) error {
+		if tx.Migrator().HasColumn(&model.DramaEpisode{}, "Warning") {
+			return nil
+		}
+		return tx.Migrator().AddColumn(&model.DramaEpisode{}, "Warning")
+	}},
+	{version: 128, name: "yingce_bridge_local_execution", checksum: "sha256:yingce-bridge-local-execution-v128", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(
+			&model.BridgeDevice{},
+			&model.BridgePairingSession{},
+			&model.BridgeCapabilitySnapshot{},
+			&model.BridgeJob{},
+			&model.BridgeJobAttempt{},
+			&model.BridgeControlOutbox{},
+			&model.BridgeJobEvent{},
+		)
+	}},
+	{version: 129, name: "yingce_bridge_m2_orchestration", checksum: "sha256:yingce-bridge-m2-orchestration-v129", apply: func(tx *gorm.DB) error {
+		for _, change := range []struct {
+			entity any
+			fields []string
+		}{
+			{&model.BridgeDevice{}, []string{"RolesJSON", "TagsJSON", "Description", "MaxConcurrency"}},
+			{&model.BridgeJob{}, []string{"ProgressPct", "ProgressMessage", "InputArtifactsJSON", "OutputArtifactsJSON"}},
+		} {
+			for _, field := range change.fields {
+				if !tx.Migrator().HasColumn(change.entity, field) {
+					if err := tx.Migrator().AddColumn(change.entity, field); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return tx.AutoMigrate(&model.BridgeArtifact{}, &model.BridgeSessionGrant{})
+	}},
+	{version: 131, name: "upload_reservation_cross_limit", checksum: "sha256:upload-reservation-cross-limit-v131-20261223", apply: func(tx *gorm.DB) error {
+		if !tx.Migrator().HasTable(&model.UploadReservation{}) {
+			if err := tx.AutoMigrate(&model.UploadReservation{}); err != nil {
+				return err
+			}
+		} else {
+			for _, field := range []string{"Kind", "AllowCrossLimit"} {
+				if !tx.Migrator().HasColumn(&model.UploadReservation{}, field) {
+					if err := tx.Migrator().AddColumn(&model.UploadReservation{}, field); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return tx.AutoMigrate(&model.UploadStorageLock{})
+	}},
 	// ---- 本地扩展迁移（独立号段 90001..90008）----
 	// 这一段固定不变：官方迁移号段从 101 继续增长也不会撞到 90000 以上，
 	// 所以以后合并上游不需要再重编号。checksum 保持本机原值，
@@ -479,6 +565,44 @@ var schemaMigrations = []migration{
 	{version: 90006, name: "batch_video_per_image_analysis", checksum: "sha256:batch-video-per-image-analysis-v66", apply: migrateBatchVideoPerImageAnalysis},
 	{version: 90007, name: "generated_asset_titles", checksum: generatedAssetTitlesChecksum, apply: migrateGeneratedAssetTitles},
 	{version: 90008, name: "generated_asset_order", checksum: generatedAssetOrderChecksum, apply: migrateGeneratedAssetOrder},
+}
+
+func migratePaymentReconciliationBillImport(tx *gorm.DB) error {
+	for _, change := range []struct {
+		entity any
+		fields []string
+	}{
+		{&model.PaymentReconciliationRun{}, []string{"BillImportedAt", "AttemptID"}},
+		{&model.PaymentReconciliationItem{}, []string{"ProviderPaidAt", "CheckedAt"}},
+	} {
+		if !tx.Migrator().HasTable(change.entity) {
+			if err := tx.AutoMigrate(change.entity); err != nil {
+				return err
+			}
+			continue
+		}
+		for _, field := range change.fields {
+			if !tx.Migrator().HasColumn(change.entity, field) {
+				if err := tx.Migrator().AddColumn(change.entity, field); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	// These external identifiers are never used as database lookup keys.
+	if err := tx.Exec("DROP INDEX IF EXISTS idx_payment_reconciliation_items_merchant_order_no").Error; err != nil {
+		return err
+	}
+	if err := tx.Exec("DROP INDEX IF EXISTS idx_payment_reconciliation_items_provider_trade_no").Error; err != nil {
+		return err
+	}
+	if tx.Dialector.Name() != "postgres" {
+		return nil
+	}
+	return tx.Exec(`ALTER TABLE payment_reconciliation_items
+		ALTER COLUMN merchant_order_no TYPE text,
+		ALTER COLUMN provider_trade_no TYPE text,
+		ALTER COLUMN currency TYPE text`).Error
 }
 
 // migrateRedeemBatchLimitsAndCapabilityPools 补齐兑换码单账号限兑、能力池，
@@ -1545,8 +1669,8 @@ func MigrateSchema(db *gorm.DB) error {
 		}
 		// 官方素材相关表来自上游分表迁移体系；本地号段方案未纳入该体系，
 		// 这里幂等补建，确保官方素材/推荐功能的表存在（不写入迁移记录，不改本地号段）。
-		if err := tx.AutoMigrate(&model.OfficialAsset{}, &model.OfficialAssetImport{}, &model.OfficialAssetRecommendation{}); err != nil {
-			return fmt.Errorf("初始化官方素材表：%w", err)
+		if err := tx.AutoMigrate(&model.OfficialAsset{}, &model.OfficialAssetImport{}, &model.OfficialAssetRecommendation{}, &model.MediaParseLog{}); err != nil {
+			return fmt.Errorf("初始化官方素材与媒体解析表：%w", err)
 		}
 		if err := normalizeLegacyWorkbenchMigration(tx); err != nil {
 			return err

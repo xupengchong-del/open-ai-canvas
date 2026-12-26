@@ -20,7 +20,6 @@ import type { PanoramaGenerateConfig } from "@/components/canvas/canvas-panorama
 import type { CanvasVideoFrameParams } from "@/components/canvas/canvas-video-frame-dialog";
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { cropDataUrl, splitDataUrl, upscaleDataUrl } from "@/lib/canvas/canvas-image-data";
-import { prepareRasterSource } from "@/lib/image-raster";
 import { isValidGridSplit, layoutGridSplitCells } from "@/lib/canvas/canvas-grid-split";
 import { audioMetadata, buildSourceImageLayerNodeResult, imageMetadata, videoMetadata } from "@/lib/canvas/canvas-generation-task-sync";
 import { commitProducedModel } from "@/lib/canvas/produced-model";
@@ -48,6 +47,7 @@ import { listVideoProcessingModels, videoProcessingSourceReference, type VideoPr
 import { resolveCanvasStyleExecution } from "@/lib/canvas/canvas-style-execution";
 import { buildGenerationConfig, buildImageGenerationMetadata, nodeReferenceImage, isGenerationCanceled, runBackendCanvasGenerationTask, runCanvasGenerationTaskToConsumer } from "@/lib/canvas/canvas-project-generation";
 import { canvasImageNodeDimensions } from "@/lib/canvas/canvas-reference-image-size";
+import type { PixelSize } from "@/lib/canvas/image-operation-plan";
 import { fitImageNodeSize, fitNodeSize, preserveImageNodeSize, VIDEO_NODE_MAX_SIZE } from "@/lib/canvas/canvas-node-size";
 import { compositeEmotionImage, emotionGenerationSizeFor, emotionProviderMask, normalizeEmotionPromptForProvider, resolveEmotionEditPlan, supportsEmotionEdit } from "@/lib/canvas/canvas-emotion";
 import { DEFAULT_PORTRAIT_TEXTURE_SETTINGS } from "@/lib/canvas/canvas-portrait-texture";
@@ -63,7 +63,8 @@ import { navigateToSettings } from "@/lib/settings-navigation";
 import { storeGeneratedVideo } from "@/services/api/video";
 import { getTool } from "@/services/api/tools";
 import { getMediaBlob, uploadMediaFile } from "@/services/file-storage";
-import { getImageBlob, uploadImage } from "@/services/image-storage";
+import { uploadImage } from "@/services/image-storage";
+import { resolveProcessableImageSource } from "@/services/canvas-raster-source";
 import { ensureCanvasNodeAsset } from "@/services/project-asset-sync";
 import { isCanvasGenerationDurableAckError, prepareCanvasMediaNodeAsset } from "@/services/canvas-generation-consumer";
 import { runGenerationConsumer } from "@/services/generation-consumer-lifecycle";
@@ -106,7 +107,6 @@ type UseCanvasMediaToolsOptions = {
     setDialogNodeId: Dispatch<SetStateAction<string | null>>;
     setContextMenu: Dispatch<SetStateAction<ContextMenuState | null>>;
     setHoveredNodeId: Dispatch<SetStateAction<string | null>>;
-    setToolbarNodeId: Dispatch<SetStateAction<string | null>>;
     setRunningNodeId: Dispatch<SetStateAction<string | null>>;
     startUploadStatus: StartCanvasUploadStatus;
     startGenerationRequest: (targetNodeId: string, originNodeId: string, runningId?: string, controller?: AbortController) => AbortController;
@@ -133,7 +133,6 @@ export function useCanvasMediaTools({
     setDialogNodeId,
     setContextMenu,
     setHoveredNodeId,
-    setToolbarNodeId,
     setRunningNodeId,
     startUploadStatus,
     startGenerationRequest,
@@ -256,14 +255,13 @@ export function useCanvasMediaTools({
             const child = createPortraitTextureNode(node, nanoid());
             child.metadata = { ...child.metadata, portraitTexture: portraitTextureSettings };
             setHoveredNodeId(null);
-            setToolbarNodeId(null);
             setNodes((current) => [...current, child]);
             setConnections((current) => [...current, { id: nanoid(), fromNodeId: node.id, toNodeId: child.id }]);
             setSelectedNodeIds(new Set([child.id]));
             setSelectedConnectionId(null);
             setDialogNodeId(child.id);
         },
-        [message, setConnections, setDialogNodeId, setHoveredNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds, setToolbarNodeId],
+        [message, setConnections, setDialogNodeId, setHoveredNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds],
     );
 
     const cropImageNode = useCallback(
@@ -301,6 +299,29 @@ export function useCanvasMediaTools({
         [message, persistMediaNodes, setConnections, setDialogNodeId, setNodes, setSelectedNodeIds],
     );
 
+    async function saveImageCollage(sources: readonly CanvasNodeData[], blob: Blob, size: PixelSize) {
+        const title = translate("canvasPage.imageCollage.title");
+        const image = await uploadImage(new File([blob], `${title}.png`, { type: "image/png" }), undefined, size);
+        const nodeSize = fitImageNodeSize(image.width, image.height);
+        const position = findAvailableGenerationGroupPosition(nodesRef.current, { x: Math.max(...sources.map((node) => node.position.x + node.width)) + 96, y: Math.min(...sources.map((node) => node.position.y)) }, nodeSize);
+        const child: CanvasNodeData = {
+            id: nanoid(),
+            type: CanvasNodeType.Image,
+            title,
+            position,
+            ...nodeSize,
+            metadata: imageMetadata(image),
+        };
+
+        setNodes((current) => [...current, child]);
+        setConnections((current) => [...current, ...sources.map((node) => ({ id: nanoid(), fromNodeId: node.id, toNodeId: child.id }))]);
+        setSelectedNodeIds(new Set([child.id]));
+        setSelectedConnectionId(null);
+
+        if (image.pendingRemoteUpload) message.warning(translate("canvasPage.imageCollage.savedLocally"));
+        else await persistMediaNodes([child]);
+    }
+
     const saveAnnotatedImageNode = useCallback(
         async (node: CanvasNodeData, dataUrl: string) => {
             const image = await uploadImage(dataUrl);
@@ -335,10 +356,9 @@ export function useCanvasMediaTools({
             }
             if (extractingVideoFramesNodeIdRef.current) return;
             setHoveredNodeId(null);
-            setToolbarNodeId(null);
             setFrameDialogNodeId(node.id);
         },
-        [message, setHoveredNodeId, setToolbarNodeId],
+        [message, setHoveredNodeId],
     );
 
     const closeFrameDialog = useCallback(() => {
@@ -408,11 +428,10 @@ export function useCanvasMediaTools({
             }
             if (segmentRunningRef.current) return;
             setHoveredNodeId(null);
-            setToolbarNodeId(null);
             setSegmentDialogNodeId(node.id);
             setSegmentDialogMode("audio");
         },
-        [message, setHoveredNodeId, setToolbarNodeId],
+        [message, setHoveredNodeId],
     );
 
     const openVideoSegmentExtractor = useCallback(
@@ -423,11 +442,10 @@ export function useCanvasMediaTools({
             }
             if (segmentRunningRef.current) return;
             setHoveredNodeId(null);
-            setToolbarNodeId(null);
             setSegmentDialogNodeId(node.id);
             setSegmentDialogMode("video");
         },
-        [message, setHoveredNodeId, setToolbarNodeId],
+        [message, setHoveredNodeId],
     );
 
     const closeSegmentDialog = useCallback(() => {
@@ -1824,14 +1842,13 @@ export function useCanvasMediaTools({
             }
             const child = createNineGridNode(node, nanoid(), toolId, label, "nine_grid", icon);
             setHoveredNodeId(null);
-            setToolbarNodeId(null);
             setNodes((current) => [...current, child]);
             setConnections((current) => [...current, { id: nanoid(), fromNodeId: node.id, toNodeId: child.id }]);
             setSelectedNodeIds(new Set([child.id]));
             setSelectedConnectionId(null);
             setDialogNodeId(child.id);
         },
-        [message, setConnections, setDialogNodeId, setHoveredNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds, setToolbarNodeId],
+        [message, setConnections, setDialogNodeId, setHoveredNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds],
     );
 
     const generateLightingNode = useCallback(
@@ -2006,10 +2023,9 @@ export function useCanvasMediaTools({
                 return;
             }
             setHoveredNodeId(null);
-            setToolbarNodeId(null);
             setVideoProcessingDialog({ nodeId: node.id, operation });
         },
-        [effectiveConfig, message, setHoveredNodeId, setToolbarNodeId],
+        [effectiveConfig, message, setHoveredNodeId],
     );
 
     // 确认处理后才创建结果节点、连线与任务，统一结果回写保留原视频。
@@ -2093,6 +2109,7 @@ export function useCanvasMediaTools({
         openPortraitTextureEditor,
         cropImageNode,
         cropNodeId,
+        saveImageCollage,
         closeFrameDialog,
         closeSegmentDialog,
         extractAudioFromVideo,
@@ -2149,13 +2166,4 @@ export function useCanvasMediaTools({
         upscaleImageNode,
         upscaleNodeId,
     };
-}
-
-// 资源 Blob 读取使用 browser-process 授权，复用缓存；读取失败时保留错误，不退回展示地址。
-async function resolveProcessableImageSource(node: CanvasNodeData): Promise<{ url: string; release: () => void }> {
-    const content = node.metadata?.content ?? "";
-    const storageKey = node.metadata?.storageKey;
-    if (!storageKey) return prepareRasterSource(content);
-    const readBlob = storageKey.startsWith("image:") || storageKey.startsWith("generation-image:") ? getImageBlob : getMediaBlob;
-    return prepareRasterSource(content, () => readBlob(storageKey));
 }

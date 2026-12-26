@@ -42,7 +42,7 @@ func seedFailedDramaScriptTiming(t *testing.T, reason string, bound bool) (*Serv
 		t.Fatal(err)
 	}
 	job := model.DramaJob{ID: newID(), ProjectID: projectID, EpisodeID: episodeID, Kind: model.DramaJobScript, Status: model.DramaJobFailed, Error: reason}
-	payload, _ := json.Marshal(dramaRevisionPayload{Revision: episode.Revision, TimingFailed: bound})
+	payload, _ := json.Marshal(dramaRevisionPayload{Revision: episode.Revision, TimingFailed: reason == boundScriptTimingError})
 	job.PayloadJSON = string(payload)
 	if !bound {
 		job.Attempt = dramaPromptAutoRewriteLimit
@@ -95,6 +95,7 @@ func TestDramaScriptTimingReplayUsesPaidStoryboard(t *testing.T) {
 		{"legacy short scene", legacyShortSceneError, false},
 		{"legacy request total", legacyRequestTotalError, false},
 		{"retained binding", boundScriptTimingError, true},
+		{"result write failed", "结果处理失败，写入中断", true},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			service, backend, original, failed, taskID := seedFailedDramaScriptTiming(t, scenario.reason, scenario.bound)
@@ -133,9 +134,13 @@ func TestDramaScriptTimingReplayUsesPaidStoryboard(t *testing.T) {
 }
 
 func TestDramaScriptTimingReplayGuardsCurrentDraft(t *testing.T) {
-	for _, change := range []string{"source changed", "source changed after retry", "revision changed", "metadata mismatch", "still exceeds target"} {
+	for _, change := range []string{"source changed", "source changed after retry", "revision changed", "metadata mismatch", "still exceeds target", "write failure then changed source", "write failure then wrong task"} {
 		t.Run(change, func(t *testing.T) {
-			service, backend, episode, failed, taskID := seedFailedDramaScriptTiming(t, boundScriptTimingError, true)
+			reason := boundScriptTimingError
+			if change == "write failure then changed source" || change == "write failure then wrong task" {
+				reason = "结果处理失败，写入中断"
+			}
+			service, backend, episode, failed, taskID := seedFailedDramaScriptTiming(t, reason, true)
 			text := "修改后的原文。"
 			chapterID := decodeStringList(episode.ChapterIDsJSON)[0]
 			var err error
@@ -144,7 +149,7 @@ func TestDramaScriptTimingReplayGuardsCurrentDraft(t *testing.T) {
 				_, err = service.UpdateDramaChapter(rewriteTestOwner, episode.ProjectID, chapterID, UpdateDramaChapterRequest{Text: &text})
 			case "revision changed":
 				err = service.repo.UpdateDramaEpisodeUser(episode.ID, map[string]any{"title": "新版本"})
-			case "metadata mismatch":
+			case "metadata mismatch", "write failure then wrong task":
 				err = backend.db.Model(&model.Task{}).Where("id = ?", taskID).Update("input_json", `{"metadata":{"source":"drama_production","episodeId":"other"}}`).Error
 			case "still exceeds target":
 				settings := parseDramaSettings(mustDramaProduction(t, service, episode.ProjectID).SettingsJSON)
@@ -162,27 +167,35 @@ func TestDramaScriptTimingReplayGuardsCurrentDraft(t *testing.T) {
 				t.Fatal(err)
 			}
 			wantStatus := model.DramaJobFailed
-			if change == "source changed" || change == "source changed after retry" || change == "still exceeds target" {
+			if change == "source changed" || change == "source changed after retry" || change == "still exceeds target" || change == "write failure then changed source" {
 				wantStatus = model.DramaJobRunning
 			}
 			if retried.Status != wantStatus {
 				t.Fatalf("retry status = %s, want %s", retried.Status, wantStatus)
 			}
-			if change == "source changed after retry" {
+			if change == "source changed after retry" || change == "write failure then changed source" {
 				if _, err := service.UpdateDramaChapter(rewriteTestOwner, episode.ProjectID, chapterID, UpdateDramaChapterRequest{Text: &text}); err != nil {
 					t.Fatal(err)
 				}
 			}
 			runDramaTicks(t, service, episode.ProjectID, 6)
 			current, err := service.repo.DramaEpisode(episode.ProjectID, episode.ID)
-			if err != nil || current.Error == "" || current.ShotCount != 0 || backend.byKind["script"] != 0 {
+			if change == "still exceeds target" {
+				if err != nil || current.Error != "" || current.ShotCount != 45 || backend.byKind["script"] != 0 {
+					t.Fatalf("over-budget paid result should be applied without a new text task: %+v, %v, calls %d", current, err, backend.byKind["script"])
+				}
+			} else if err != nil || current.Error == "" || current.ShotCount != 0 || backend.byKind["script"] != 0 {
 				t.Fatalf("ineligible result changed the storyboard or dispatched text: %+v, %v, calls %d", current, err, backend.byKind["script"])
 			}
-			if (change == "source changed" || change == "source changed after retry") && current.Error != "原文已修改，无法沿用已有分镜，请确认后重新改编本集" {
+			if (change == "source changed" || change == "source changed after retry" || change == "write failure then changed source") && current.Error != "原文已修改，无法沿用已有分镜，请确认后重新改编本集" {
 				t.Fatalf("source changes must explain why the paid draft cannot be used: %q", current.Error)
 			}
 			retried, err = service.repo.DramaJob(episode.ProjectID, failed.ID)
-			if err != nil || retried.Status != model.DramaJobFailed || retried.TaskID != taskID || retried.AttemptsJSON != failed.AttemptsJSON {
+			wantJobStatus := model.DramaJobFailed
+			if change == "still exceeds target" {
+				wantJobStatus = model.DramaJobSucceeded
+			}
+			if err != nil || retried.Status != wantJobStatus || retried.TaskID != taskID || retried.AttemptsJSON != failed.AttemptsJSON {
 				t.Fatalf("failed replay must keep the settled task: %+v, %v", retried, err)
 			}
 		})

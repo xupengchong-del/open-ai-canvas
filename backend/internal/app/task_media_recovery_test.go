@@ -65,6 +65,9 @@ func TestMediaRecoveryDownloadFailureResumesSameTaskAfterRestart(t *testing.T) {
 		if r.Method != http.MethodGet {
 			t.Errorf("recovery submitted generation: %s", r.Method)
 		}
+		if r.URL.Path != "/result" || r.Header.Get("Authorization") != "Bearer channel-key" {
+			t.Error("expected authenticated channel result download")
+		}
 		if downloads.Add(1) == 1 {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
@@ -73,14 +76,14 @@ func TestMediaRecoveryDownloadFailureResumesSameTaskAfterRestart(t *testing.T) {
 		_, _ = w.Write(picture)
 	}))
 	defer server.Close()
-	config := providerConfig{BaseURL: server.URL}
+	config := providerConfig{BaseURL: server.URL, APIKey: "channel-key"}
 	task := seedMediaTask(t, db, config)
 	task.Prompt = "雨夜车站，主角回头"
 	if err := db.Model(task).Update("prompt", task.Prompt).Error; err != nil {
 		t.Fatal(err)
 	}
 	ctx := context.WithValue(withProviderAnalytics(context.Background(), s, *task), mediaExecutionTaskKey{}, *task)
-	_, handled, failure := recoverProtocolMedia(ctx, config, "image", []protocol.MediaReference{{URL: server.URL + "/result?token=private-test-token"}})
+	_, handled, failure := recoverProtocolMedia(ctx, config, "image", []protocol.MediaReference{{URL: "/result?token=private-test-token"}})
 	if !handled || failure == nil {
 		t.Fatalf("handled=%v failure=%v", handled, failure)
 	}
@@ -317,6 +320,9 @@ func TestMediaRecoveryTerminalStagesLimitsAndPublicList(t *testing.T) {
 			}
 			if !strings.Contains(saved.Error, "作品已生成") {
 				t.Fatalf("wrong user message: %s", saved.Error)
+			}
+			if s.dramaTaskMediaRecoveryRetryable(saved) {
+				t.Fatal("drama dispatcher must respect the worker's terminal recovery decision")
 			}
 			listed, err := s.repo.Tasks(task.UserID, 100, "", false)
 			if err != nil {

@@ -30,7 +30,7 @@ export function totalReservedMicrocredits(account?: Pick<CreditAccount, "reserve
 export type CreditLedgerEntry = {
     id: string;
     userId: string;
-    type: "redeem" | "payment_topup" | "admin_grant" | "consume" | "refund" | "admin_adjustment" | "signup_bonus" | "checkin_bonus" | "referral_commission" | "team_transfer";
+    type: "redeem" | "payment_topup" | "membership_bonus" | "admin_grant" | "consume" | "refund" | "admin_adjustment" | "signup_bonus" | "checkin_bonus" | "referral_commission" | "team_transfer";
     amountMicrocredits: number;
     availableAfterMicrocredits: number;
     reservedAfterMicrocredits: number;
@@ -502,11 +502,6 @@ export function getAdminChannelProtocolSuggestion(channelId: string, providerMod
 
 export function fetchAdminChannelModels(channelId: string) {
     return http.post<AdminChannelModelPreview>(`/admin/channels/${encodeURIComponent(channelId)}/models/fetch`);
-}
-
-/** 重新读取上游价格目录，刷新渠道已有模型的上游价备注（本地费用功能）。 */
-export function syncAdminChannelModelUpstreamPrices(channelId: string) {
-    return http.post<{ updated: number }>(`/admin/channels/${encodeURIComponent(channelId)}/models/sync-upstream-prices`);
 }
 
 export function importAdminChannelModels(channelId: string, models: string[]) {

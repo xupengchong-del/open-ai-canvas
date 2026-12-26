@@ -5,6 +5,9 @@ export const CANVAS_GRAPHICS_VIEWPORT_PREVIEW_EVENT = "canvas:graphics-viewport-
 export const CANVAS_SELECTION_PREVIEW_EVENT = "canvas:selection-preview";
 export const CANVAS_NODE_DRAG_PREVIEW_EVENT = "canvas:node-drag-preview";
 const CANVAS_INTERACTION_CHANGE_EVENT = "canvas:interaction-change";
+const SCREEN_CONTROL_INVERSE_SCALE = "--canvas-control-inverse-scale";
+export const CANVAS_SCREEN_CONTROL_INVERSE_SCALE = `var(${SCREEN_CONTROL_INVERSE_SCALE}, var(--canvas-live-inverse-scale, 1))`;
+export const CANVAS_SCREEN_CONTROL_SCALE = `scale(${CANVAS_SCREEN_CONTROL_INVERSE_SCALE})`;
 
 export function setCanvasGestureActive(container: HTMLDivElement | null, attribute: "canvasNodeDragging" | "canvasViewportInteracting", active: boolean) {
     if (!container || (container.dataset[attribute] === "true") === active) return;
@@ -38,6 +41,13 @@ type NodeSelectionPreviewDomState = {
     previousStates: Map<string, "include" | "remove">;
 };
 
+type LiveViewportDomState = {
+    worldLayer: HTMLElement | null;
+    gridLayer: HTMLElement | null;
+    controlInverseScale?: string;
+    screenControls: Set<HTMLElement>;
+};
+
 export type CanvasNodeSelectionPreview = {
     includeNodeIds: ReadonlySet<string>;
     removeNodeIds: ReadonlySet<string>;
@@ -45,20 +55,39 @@ export type CanvasNodeSelectionPreview = {
 
 const nodeDragPreviewDomStates = new WeakMap<HTMLDivElement, NodeDragPreviewDomState>();
 const nodeSelectionPreviewDomStates = new WeakMap<HTMLDivElement, NodeSelectionPreviewDomState>();
-const liveViewportElements = new WeakMap<HTMLDivElement, { worldLayer: HTMLElement | null; gridLayer: HTMLElement | null }>();
+const liveViewportElements = new WeakMap<HTMLDivElement, LiveViewportDomState>();
+
+function liveViewportDomState(container: HTMLDivElement) {
+    let state = liveViewportElements.get(container);
+    if (!state) {
+        state = { worldLayer: null, gridLayer: null, screenControls: new Set() };
+        liveViewportElements.set(container, state);
+    }
+    return state;
+}
+
+export function registerCanvasScreenControl(element: HTMLElement | null) {
+    const viewport = element?.closest<HTMLDivElement>("[data-canvas-viewport]");
+    if (!element || !viewport) return;
+    const state = liveViewportDomState(viewport);
+    state.screenControls.add(element);
+    if (state.controlInverseScale !== undefined) element.style.setProperty(SCREEN_CONTROL_INVERSE_SCALE, state.controlInverseScale);
+    return () => {
+        state.screenControls.delete(element);
+        element.style.removeProperty(SCREEN_CONTROL_INVERSE_SCALE);
+    };
+}
 
 /** 网格层向左上多铺的像素，需大于最大网格间距，保证平移取模后仍覆盖视口。 */
 export const CANVAS_GRID_BLEED = 64;
 
 /**
- * 网格跟随视口平移与缩放：间距随 k 缩放，并在 [base*2/3, base*4/3) 内按 2 倍折叠，
- * 保持屏幕密度稳定。平移只改 transform（合成层），缩放才改 background-size。
+ * 网格画在画布坐标系里：间距随 k 与节点同比例缩放，平移跟随 viewport offset。
+ * offset 按间距取模对齐，避免平移时跳动；平移只改 transform（合成层），缩放才改 background-size。
  */
 export function canvasGridMetrics(viewport: ViewportTransform, base: number) {
     let spacing = base * viewport.k;
     if (!Number.isFinite(spacing) || spacing <= 0) spacing = base;
-    while (spacing < (base * 2) / 3) spacing *= 2;
-    while (spacing >= (base * 4) / 3) spacing /= 2;
     const wrap = (value: number) => ((value % spacing) + spacing) % spacing;
     return { spacing, offsetX: wrap(viewport.x + CANVAS_GRID_BLEED), offsetY: wrap(viewport.y + CANVAS_GRID_BLEED) };
 }
@@ -74,11 +103,7 @@ function applyCanvasGridViewport(gridLayer: HTMLElement, viewport: ViewportTrans
 export function applyCanvasLiveViewport(container: HTMLDivElement | null, viewport: ViewportTransform, notify = true) {
     if (!container) return;
     const committedScale = Number(container.style.getPropertyValue("--canvas-committed-scale")) || viewport.k;
-    let elements = liveViewportElements.get(container);
-    if (!elements) {
-        elements = { worldLayer: null, gridLayer: null };
-        liveViewportElements.set(container, elements);
-    }
+    const elements = liveViewportDomState(container);
     if (!elements.worldLayer?.isConnected) elements.worldLayer = container.querySelector<HTMLElement>("[data-canvas-world-layer]");
     // 网格层会随“点/线/空白”切换挂载与卸载，失联后重新查找。
     if (!elements.gridLayer?.isConnected) elements.gridLayer = container.querySelector<HTMLElement>("[data-canvas-grid-layer]");
@@ -91,12 +116,18 @@ export function applyCanvasLiveViewport(container: HTMLDivElement | null, viewpo
         if (worldLayer.style.willChange !== willChange) worldLayer.style.willChange = willChange;
     }
     if (elements.gridLayer) applyCanvasGridViewport(elements.gridLayer, viewport);
+    const inverseScale = String(1 / Math.max(viewport.k, 0.05));
+    // 连线控件在缩放预览中逐帧定尺寸，只更新控件自己的样式，平移时无需更新。
+    if (elements.controlInverseScale !== inverseScale) {
+        elements.controlInverseScale = inverseScale;
+        for (const control of elements.screenControls) control.style.setProperty(SCREEN_CONTROL_INVERSE_SCALE, inverseScale);
+    }
     // 交互期不要修改根容器上的继承变量。它们会让整棵节点 DOM 子树失效并
     // 触发样式重算；交互结束后由 CanvasViewport 的 committed render 一次性校正。
     // 标题和选框在交互期暂时跟随世界层缩放，换取连续帧的合成路径。
     if (container.dataset.canvasViewportInteracting !== "true") {
         container.style.setProperty("--canvas-live-scale", String(viewport.k));
-        container.style.setProperty("--canvas-live-inverse-scale", String(1 / Math.max(viewport.k, 0.05)));
+        container.style.setProperty("--canvas-live-inverse-scale", inverseScale);
     }
     // 图形层必须逐帧跟随 DOM 世界层；浮层和滚动通知仍可按原频率节流。
     container.dispatchEvent(new CustomEvent<ViewportTransform>(CANVAS_GRAPHICS_VIEWPORT_PREVIEW_EVENT, { detail: viewport }));

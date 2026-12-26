@@ -72,6 +72,14 @@ export type TextCapabilityConfig = {
 export type ImageSizeParameter = "none" | "size" | "aspect_ratio";
 export type ImageResponseFormat = "auto" | "b64_json" | "url";
 
+/** 与后端 ImageLayeringCapabilityConfig 对齐；上游 v1.9.2 图像分层能力。 */
+export type ImageLayeringCapabilityConfig = {
+    supported: boolean;
+    minLayers: number;
+    maxLayers: number;
+    defaultLayers: number;
+};
+
 /**
  * 普通视频模型提示词字符数的默认上限。
  *
@@ -104,11 +112,16 @@ export type ImageCapabilityConfig = {
         values: string[];
         default: string;
     };
+    interactions?: { supported: boolean };
     /** Protocol-declared mapping where quality values select image resolution. */
     resolutionUsesQuality?: boolean;
     transparentBackground: { supported: boolean; default: boolean };
     responseFormat: { supported: boolean; default?: ImageResponseFormat };
     outputFormat: { supported: boolean };
+    /** 一次提示词直接生成一组带 Alpha 的 PNG 图层（上游 v1.9.2）。 */
+    layeredGeneration?: ImageLayeringCapabilityConfig;
+    /** 把一张已有图片拆成一组同画幅图层（上游 v1.9.2）。 */
+    layerDecomposition?: ImageLayeringCapabilityConfig;
     maxOutputs: number;
 };
 
@@ -147,6 +160,8 @@ export type VideoCapabilityConfig = {
     operations: string[];
     defaultOperation: string;
     modeLimits?: VideoModelModes[string];
+    /** 上游 v1.9.2 视频样片能力；由协议元数据解析。 */
+    draft?: { resolution: string; finalResolutions: string[]; referenceOnly?: boolean };
     /** 仅 kind=processing 的视频处理模型（如画质增强）配置；生成模型为空。 */
     processing?: VideoProcessingConfig;
     /** 批量视频应用层授权；默认关闭，不代表上游支持一次请求多输出。 */
@@ -194,6 +209,14 @@ function normalizeCapabilityStrings(values: string[]) {
     return Array.from(new Set(values.map(normalizeCapabilityString)));
 }
 
+function normalizeImageLayeringCapability(value: ImageLayeringCapabilityConfig | undefined): ImageLayeringCapabilityConfig | undefined {
+    if (!value || value.supported !== true) return undefined;
+    const minLayers = Math.max(3, Math.floor(Number(value.minLayers) || 3));
+    const maxLayers = Math.min(6, Math.max(minLayers, Math.floor(Number(value.maxLayers) || minLayers)));
+    const defaultLayers = Math.min(maxLayers, Math.max(minLayers, Math.floor(Number(value.defaultLayers) || minLayers)));
+    return { supported: true, minLayers, maxLayers, defaultLayers };
+}
+
 export function normalizeModelCapabilityConfig(config: ModelCapabilityConfig): ModelCapabilityConfig {
     return {
         ...config,
@@ -223,6 +246,8 @@ export function normalizeModelCapabilityConfig(config: ModelCapabilityConfig): M
                       ...config.image.responseFormat,
                       default: normalizeImageResponseFormat(config.image.responseFormat?.default),
                   },
+                  layeredGeneration: normalizeImageLayeringCapability(config.image.layeredGeneration),
+                  layerDecomposition: normalizeImageLayeringCapability(config.image.layerDecomposition),
               }
             : undefined,
         video: config.video
@@ -638,6 +663,11 @@ export function modelCapabilityConfigFor(config: { channels: Array<{ id: string;
 }
 
 // 工作流字段是供应商参数的唯一事实来源；不能用普通视频模型的固定清晰度列表覆盖它。
+
+/** 上游 v1.9.2：取指定模型解析后的视频样片能力。 */
+export function videoDraftCapabilityFor(config: Parameters<typeof modelCapabilityConfigFor>[0], model: string) {
+    return modelCapabilityConfigFor(config, model).video?.draft;
+}
 
 export function normalizeImageValue(profile: ImageCapabilityConfig, value: { size?: string; quality?: string; imageResolution?: string; imageParameters?: string; count?: string; transparentBackground?: string }, protocol?: ModelProtocol) {
     if (profile.parameters) {

@@ -290,6 +290,9 @@ func (r *Repository) SwitchTaskLogicalRoute(taskID string, expectedRouteID strin
 		if updated.RowsAffected != 1 {
 			return ErrTaskStateConflict
 		}
+		if err := New(tx).resyncTaskResourceReferences(taskID); err != nil {
+			return err
+		}
 		if billingOrderID == "" {
 			return nil
 		}
@@ -527,8 +530,4 @@ func (r *Repository) requireActiveLogicalModelForTask(tx *gorm.DB, task *model.T
 		return err
 	}
 	return nil
-}
-
-func (r *Repository) DeleteLogicalModelRoute(id string) error {
-	return r.db.Model(&model.LogicalModelRoute{}).Where("id = ?", id).Updates(map[string]any{"enabled": false, "weight": 0, "updated_at": time.Now()}).Error
 }

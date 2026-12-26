@@ -276,20 +276,40 @@ func singleImageSizeTier(image *ImageCapabilityConfig) (string, bool) {
 	tier := image.Size.Presets[0].Tier
 	for _, preset := range image.Size.Presets {
 		if preset.Tier != tier {
+			// 显式声明了 imageResolution 但未启用且没有默认档时（默认模板保存或历史数据），
+			// 与前端初始化一致回退到 1k；从未声明分辨率的像素配置仍按歧义拒绝。
+			if declaresImageResolutionParameter(image) && hasImageSizePresetTier(image.Size.Presets, "1k") {
+				return "1k", true
+			}
 			return "", false
 		}
 	}
 	return tier, true
 }
 
+func declaresImageResolutionParameter(image *ImageCapabilityConfig) bool {
+	for _, field := range image.Parameters {
+		if field.Name == "imageResolution" {
+			return true
+		}
+	}
+	return false
+}
+
+func hasImageSizePresetTier(presets []ImageSizePreset, tier string) bool {
+	for _, preset := range presets {
+		if preset.Tier == tier {
+			return true
+		}
+	}
+	return false
+}
+
 func activeImageSizePresets(image *ImageCapabilityConfig) []ImageSizePreset {
 	if image.Parameters == nil || image.Resolution.Supported {
 		return image.Size.Presets
 	}
-	declaresResolution := false
-	for _, field := range image.Parameters {
-		declaresResolution = declaresResolution || field.Name == "imageResolution"
-	}
+	declaresResolution := declaresImageResolutionParameter(image)
 	// A model with only exact pixel sizes has no independent resolution switch.
 	// Preserve every configured pixel group; only an explicitly disabled field
 	// selects one default group.
@@ -456,6 +476,18 @@ func resolveImageParameterValues(parameters []protocol.ImageParameter, values ma
 	return result, nil
 }
 
+// layerCount 是图片路由与计费选项，不是协议层声明的图片参数。
+// 参数解析器只处理协议参数，避免分层请求被普通图片参数校验提前拒绝。
+func imageProtocolParameterValues(options map[string]any) map[string]any {
+	values := make(map[string]any, len(options))
+	for name, value := range options {
+		if name != ImageOptionLayerCount {
+			values[name] = value
+		}
+	}
+	return values
+}
+
 func validateImageParameterPriceSelector(parameters []protocol.ImageParameter, selector map[string]string) error {
 	allowed := map[string]protocol.ImageParameter{}
 	for _, p := range parameters {
@@ -465,7 +497,7 @@ func validateImageParameterPriceSelector(parameters []protocol.ImageParameter, s
 	}
 	for name, value := range selector {
 		if name == "operation" {
-			if value != "text_to_image" && value != "image_to_image" && value != "" && value != "*" {
+			if value != "text_to_image" && value != "image_to_image" && value != ImageOperationLayeredGeneration && value != ImageOperationDecomposition && value != "" && value != "*" {
 				return BadAuthRequest("图片价格生成方式无效")
 			}
 			continue

@@ -163,6 +163,10 @@ func (s *Service) stageInlineMedia(data []byte) (string, error) {
 }
 
 func (s *Service) downloadTaskMedia(ctx context.Context, config providerConfig, url, mode string) (name, mimeType string, err error) {
+	url, err = resolveProtocolMediaURL(config.BaseURL, url)
+	if err != nil {
+		return "", "", err
+	}
 	policy, err := s.RuntimePolicy()
 	if err != nil {
 		return "", "", err
@@ -335,19 +339,19 @@ func (s *Service) storeTaskMediaFile(task *model.Task, index int, path, mimeType
 			}
 		}
 	}
-	day, err := s.reserveGeneratedResourceQuota(task.UserID, info.Size())
+	reservationID, err := s.reserveGeneratedResourceQuota(task.UserID, info.Size())
 	if err != nil {
 		return nil, nil, err
 	}
 	committed := false
 	defer func() {
 		if !committed {
-			s.releaseUserUploadQuota(task.UserID, day, info.Size())
+			s.releaseUserUploadQuota(task.UserID, reservationID, info.Size())
 		}
 	}()
 	writeObject := s.taskMediaObjectWriter(task, path, &fallbackCause)
 	if existing == nil {
-		resource, _, err = s.storeResourceWithWriter(task.UserID, kind, "generated."+extensionFromMimeType(mimeType), mimeType, info.Size(), width, height, durationMs, file, mediaUploadKey(task.ID, index), forceLocal, writeObject)
+		resource, _, err = s.storeResourceWithWriter(task.UserID, kind, "generated."+extensionFromMimeType(mimeType), mimeType, info.Size(), width, height, durationMs, file, mediaUploadKey(task.ID, index), forceLocal, writeObject, reservationID)
 	} else {
 		// Reuse the same object key after a failed upload; no orphan per retry.
 		resource = existing
@@ -365,7 +369,7 @@ func (s *Service) storeTaskMediaFile(task *model.Task, index int, path, mimeType
 		resource.ETag, err = writeObject(resource, "generated."+extensionFromMimeType(mimeType), file)
 		if err == nil {
 			resource.Status, resource.Error, resource.UpdatedAt = model.ResourceStatusReady, "", time.Now()
-			err = s.saveResourceWithinStorageLimit(resource, "")
+			err = s.saveResourceWithinStorageLimit(resource, reservationID)
 		} else {
 			// 保留最近一次的存储错误，管理员排查时不必只看首次失败原因。
 			resource.Status, resource.Error, resource.UpdatedAt = model.ResourceStatusFailed, err.Error(), time.Now()
@@ -377,11 +381,13 @@ func (s *Service) storeTaskMediaFile(task *model.Task, index int, path, mimeType
 	if err != nil {
 		return nil, nil, err
 	}
-	s.commitUserUploadQuota(task.UserID, info.Size())
+	s.commitUserUploadQuota(task.UserID, info.Size(), reservationID)
 	committed = true
 	if existing != nil {
 		s.recordActivity(task.UserID, "resource", 1)
-		s.maybeStartPlaybackTranscode(resource)
+		if transcodeErr := s.maybeStartPlaybackTranscode(resource); transcodeErr != nil {
+			slog.Warn("start playback transcode failed", "resource_id", resource.ID, "error", transcodeErr)
+		}
 	}
 	return resource, fallbackCause, nil
 }

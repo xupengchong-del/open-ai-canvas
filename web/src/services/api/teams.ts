@@ -13,6 +13,7 @@ export type TeamWallet = { pool?: TeamCreditAccount; poolAvailableMicrocredits: 
 export type TeamLedgerEntry = Omit<CreditLedgerEntry, "type"> & { type: "team_transfer" | "reserve" | "consume" | "refund"; accountId: string; membershipId?: string; availableDeltaMicrocredits: number; reservedDeltaMicrocredits: number };
 export type PublishedAsset = { id: string; primaryVersionId: string };
 export type TeamAssetPublicationResult = { sourceAssetId: string; asset?: PublishedAsset; error?: { code: number; msg: string; reason?: string } };
+export type DisbandTeamResult = { deleted: boolean; disbandedTeamIds: string[]; refundedMicrocredits: number };
 const teamPath = (teamId: string) => `/teams/${encodeURIComponent(teamId)}`;
 
 export function listTeams(signal?: AbortSignal) {
@@ -29,6 +30,12 @@ export function createTeam(name: string) {
 }
 export function getTeam(teamId: string, signal?: AbortSignal) {
     return http.get<TeamSummary>(teamPath(teamId), { signal });
+}
+export function disbandTeam(teamId: string) {
+    return http.delete<DisbandTeamResult>(teamPath(teamId));
+}
+export function transferTeamOwnership(teamId: string, membershipId: string) {
+    return http.post<TeamSummary>(`${teamPath(teamId)}/transfer-ownership`, { membershipId });
 }
 export function listTeamMembers(teamId: string, signal?: AbortSignal) {
     return http.get<TeamMember[]>(`${teamPath(teamId)}/members`, { signal });
@@ -60,8 +67,8 @@ export function removeTeamMember(teamId: string, membershipId: string) {
 export function getTeamWallet(teamId: string, signal?: AbortSignal) {
     return http.get<TeamWallet>(`${teamPath(teamId)}/wallet`, { signal });
 }
-export function getTeamLedger(teamId: string, page: number, signal?: AbortSignal) {
-    return http.get<{ entries: TeamLedgerEntry[]; total: number; page: number; limit: number }>(`${teamPath(teamId)}/wallet/ledger`, { params: { page, limit: 20 }, signal });
+export function getTeamLedger(teamId: string, page: number, pageSize: number, signal?: AbortSignal) {
+    return http.get<{ entries: TeamLedgerEntry[]; total: number; page: number; limit: number }>(`${teamPath(teamId)}/wallet/ledger`, { params: { page, pageSize }, signal });
 }
 export function transferTeamCredits(teamId: string, input: { action: "fund" | "withdraw" | "allocate" | "reclaim"; membershipId?: string; amountMicrocredits: number; idempotencyKey: string }) {
     const path = input.action === "allocate" || input.action === "reclaim" ? `${teamPath(teamId)}/members/${encodeURIComponent(input.membershipId!)}/${input.action}` : `${teamPath(teamId)}/wallet/${input.action}`;

@@ -107,6 +107,8 @@ services:
     volumes:
       - ${CANVAS_DATA_PATH:-backend-data}:/data
       - ${CANVAS_UPDATER_SOCKET_DIR:-/run/open-ai-canvas-updater}:/run/open-ai-canvas-updater
+      # 上游 v1.9.2：后端按「站点及外观」渲染首页时读取 /srv/web/index.html（只读）。
+      - ${CANVAS_WEB_DATA_PATH:-web-data}:/srv/web:ro
     # 同上：NAS 内核不支持 NanoCPUs，这里不写 cpus/pids_limit。
     logging:
       driver: json-file

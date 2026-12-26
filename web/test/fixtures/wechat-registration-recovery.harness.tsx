@@ -57,6 +57,7 @@ const settings: AuthSettings = {
     smsBindingAvailable: false,
     emailBindingAvailable: false,
     loginMode: "modal",
+    captcha: { provider: "none" },
     smsLogin: false,
     emailLogin: false,
     smsRegistration: false,
@@ -271,8 +272,9 @@ test("已消费的邮件票据和 Turnstile 令牌不会阻止恢复或再次发
         if (sessions === 1) throw new Error("会话读取失败");
         return { user };
     };
-    await showRegistration({ emailVerificationRequired: true, emailRegistration: true, turnstileEnabled: true, turnstileSiteKey: "local-test-only" });
+    await showRegistration({ emailVerificationRequired: true, emailRegistration: true, captcha: { provider: "turnstile", siteKey: "local-test-only" } });
     await input("邮箱", "wechat-fixture@example.com");
+    await act(async () => (challenges.at(-1)!.callback as (token: string) => void)("send-code-token"));
     await clickButton("获取验证码");
     await input("邮件验证码", "123456");
     await submit();
@@ -286,7 +288,7 @@ test("已消费的邮件票据和 Turnstile 令牌不会阻止恢复或再次发
     expect(registrations).toBe(1);
     expect(registrationBodies).toMatchObject([{ ticket: "single-use-email-ticket", emailCode: "123456", turnstileToken: "single-use-turnstile-token" }]);
     expect(verifications).toBe(1);
-    expect(challenges).toHaveLength(1);
+    expect(challenges).toHaveLength(2);
     expect(registrationsRead).toBe(1);
     expect(sessions).toBe(2);
     expect(currentLocation()).toBe(target);
@@ -325,4 +327,22 @@ test("注册请求本身失败仍允许修正后重试，未创建账号可正�
     await clickButton("使用已有账号登录");
     expect(cancellations).toBe(1);
     expect(currentLocation()).toBe(`/login?next=${encodeURIComponent("/from-form")}`);
+});
+
+test("微信补全注册支持推广码预填、编辑、清空且 rerender 不恢复旧值", async () => {
+    window.sessionStorage.setItem("yingce:referral-code", "wx23ab45");
+    await showRegistration();
+    const referralInput = document.querySelector<HTMLInputElement>('input[aria-label="推广码（选填）"]');
+    expect(referralInput).toBeTruthy();
+    expect(referralInput!.value).toBe("wx23ab45");
+
+    // 清空后 rerender 不恢复，提交不带 referralCode
+    await input("推广码（选填）", "");
+    expect(referralInput!.value).toBe("");
+    await showRegistration();
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="推广码（选填）"]')!.value).toBe("");
+    await submit();
+    expect(registrationBodies).toHaveLength(1);
+    expect((registrationBodies[0] as Record<string, unknown>).referralCode).toBeUndefined();
+    expect(window.sessionStorage.getItem("yingce:referral-code")).toBeNull();
 });

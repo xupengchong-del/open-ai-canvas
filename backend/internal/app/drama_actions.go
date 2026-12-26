@@ -72,6 +72,9 @@ func dramaSettingsConflict() error {
 }
 
 func (s *Service) prepareDramaSettings(userID string, row *model.DramaProduction, settings DramaSettings) (DramaSettings, error) {
+	if err := settings.validateBatchOptions(); err != nil {
+		return DramaSettings{}, err
+	}
 	current, next := parseDramaSettings(row.SettingsJSON), settings.normalized()
 	if next.SoundMode == "" {
 		next.SoundMode = current.SoundMode
@@ -309,7 +312,7 @@ func (s *Service) RescriptDramaEpisode(userID string, projectID string, episodeI
 	if err := s.repo.CancelQueuedDramaJobs(project.ID, func(db *gorm.DB) *gorm.DB { return db.Where("episode_id = ?", episode.ID) }); err != nil {
 		return DramaEpisodeDetail{}, err
 	}
-	fields := map[string]any{"stage": model.DramaEpisodeScript, "shot_count": 0, "approved": false, "error": ""}
+	fields := map[string]any{"stage": model.DramaEpisodeScript, "shot_count": 0, "duration_ms": 0, "approved": false, "error": "", "warning": ""}
 	if episode.FinalResourceID != "" {
 		fields["final_stale"] = true
 	}
@@ -908,7 +911,7 @@ func (s *Service) DramaCastImpact(userID string, projectID string, castID string
 	return map[string]any{"segments": len(segments), "episodes": len(episodes)}, nil
 }
 
-// RetryFailedDrama 把失败槽位重置为待生成，由调度循环重新派发。
+// RetryFailedDrama 先恢复付费结果与保存任务，再将其余失败项交给调度循环。
 func (s *Service) RetryFailedDrama(userID, projectID, scope string) (map[string]any, error) {
 	project, p, err := s.dramaForUser(userID, projectID)
 	if err != nil {
@@ -917,6 +920,9 @@ func (s *Service) RetryFailedDrama(userID, projectID, scope string) (map[string]
 	var jobKind string
 	switch scope {
 	case "all":
+		if err := s.requeueDramaJobsForChangedTextModel(projectID, parseDramaSettings(p.SettingsJSON)); err != nil {
+			return nil, err
+		}
 	case "images":
 		jobKind = model.DramaJobCastImage
 	case "videos":
@@ -926,36 +932,42 @@ func (s *Service) RetryFailedDrama(userID, projectID, scope string) (map[string]
 	}
 	var segments, casts int
 	err = s.repo.Transaction(func(tx *repository.Repository) error {
-		var timingEpisodes []string
+		var replayEpisodes []string
 		if scope == "all" {
-			timingEpisodes, err = retryDramaScriptTiming(tx, userID, project.ID)
+			replayEpisodes, err = retryDramaScriptResults(tx, userID, project.ID)
 			if err != nil {
 				return err
 			}
 			if err := retryInvalidDramaPlan(tx, p); err != nil {
 				return err
 			}
-			if err := retryEpisodeRewriteJobs(tx, project.ID, timingEpisodes); err != nil {
+			if err := retryEpisodeRewriteJobs(tx, project.ID, replayEpisodes); err != nil {
+				return err
+			}
+			if err := tx.RetryDramaResultJobs(project.ID); err != nil {
 				return err
 			}
 		}
-		if err := tx.RetryDramaResultJobs(project.ID, jobKind, timingEpisodes); err != nil {
+		segments, casts, err = s.retryDramaMediaResults(tx, project, jobKind)
+		if err != nil {
 			return err
 		}
 		if scope != "images" {
-			segments, err = tx.RetryFailedDramaSegments(project.ID, scope == "all")
+			count, err := tx.RetryFailedDramaSegments(project.ID, scope == "all")
 			if err != nil {
 				return err
 			}
+			segments += count
 		}
 		if scope != "videos" {
-			casts, err = s.retryFailedDramaCastImages(tx, project.ID)
+			count, err := tx.RetryFailedDramaCastImages(project.ID)
 			if err != nil {
 				return err
 			}
+			casts += count
 		}
 		if scope == "all" {
-			return tx.ClearDramaEpisodeErrors(project.ID, timingEpisodes)
+			return tx.ClearDramaEpisodeErrors(project.ID, replayEpisodes)
 		}
 		return nil
 	})
@@ -966,35 +978,127 @@ func (s *Service) RetryFailedDrama(userID, projectID, scope string) (map[string]
 	if scope != "all" && segments+casts == 0 {
 		return result, nil
 	}
-	if casts > 0 {
+	if casts+segments > 0 {
 		s.wakeTaskDispatcher()
 	}
 	return result, s.requestDramaWork(p)
 }
 
-func (s *Service) retryFailedDramaCastImages(tx *repository.Repository, projectID string) (int, error) {
-	castIDs, err := tx.FailedDramaCastIDs(projectID)
+// requeueDramaJobsForChangedTextModel preserves the no-duplicate-generation
+// retry path when the selected model is unchanged. When a user changed the
+// model after a text result failed during parsing or persistence, replaying the
+// old successful task would keep using that old model, so the scheduler needs
+// a fresh task instead.
+func (s *Service) requeueDramaJobsForChangedTextModel(projectID string, settings DramaSettings) error {
+	jobs, err := s.repo.DramaJobsByStatus(projectID, model.DramaJobFailed)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	count := 0
-	for _, castID := range castIDs {
-		// 上游已出图、仅本地保存失败：优先恢复下载，不重新生成。
-		if recovered, err := s.recoverFailedDramaCastImage(tx, projectID, castID); err != nil {
-			return 0, err
-		} else if recovered {
-			count++
+	for _, job := range jobs {
+		choice, ok := dramaTextChoiceForJob(settings.Models, job.Kind)
+		if !ok || strings.TrimSpace(job.TaskID) == "" {
 			continue
 		}
-		applied, err := tx.UpdateDramaCastIf(castID, []string{model.DramaMediaFailed}, map[string]any{"image_status": model.DramaMediaQueued})
-		if err != nil {
-			return 0, err
+		task, taskErr := s.repo.Task(job.TaskID)
+		if taskErr != nil {
+			if !errors.Is(taskErr, gorm.ErrRecordNotFound) {
+				return taskErr
+			}
+			payload, payloadChanged, err := refreshDramaJobTextModel(job, choice)
+			if err != nil {
+				return err
+			}
+			if _, err := s.repo.RequeueDramaJobForNewTaskWithPayload(projectID, job.ID, job.TaskID, payload, payloadChanged); err != nil {
+				return err
+			}
+			continue
 		}
-		if applied {
-			count++
+		if task.Status != model.TaskStatusSucceeded || dramaTextTaskUsesChoice(task, choice) {
+			continue
+		}
+		payload, payloadChanged, err := refreshDramaJobTextModel(job, choice)
+		if err != nil {
+			return err
+		}
+		if _, err := s.repo.RequeueDramaJobForNewTaskWithPayload(projectID, job.ID, job.TaskID, payload, payloadChanged); err != nil {
+			return err
 		}
 	}
-	return count, nil
+	return nil
+}
+
+// refreshDramaJobTextModel drops a stale model embedded in a rewrite payload.
+// Ordinary jobs resolve the current settings at submit time, while explicit
+// rewrite jobs carry the originally selected model in their payload.
+func refreshDramaJobTextModel(job model.DramaJob, choice DramaModelChoice) (string, bool, error) {
+	if job.Kind != model.DramaJobScript && job.Kind != model.DramaJobSegmentPrompt {
+		return job.PayloadJSON, false, nil
+	}
+	var payload dramaRevisionPayload
+	if strings.TrimSpace(job.PayloadJSON) == "" {
+		return job.PayloadJSON, false, nil
+	}
+	if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
+		return "", false, err
+	}
+	if payload.Rewrite == nil {
+		return job.PayloadJSON, false, nil
+	}
+	if job.Kind == model.DramaJobScript && payload.Rewrite.Script != nil {
+		payload.Rewrite.Script.Model = choice
+	} else if job.Kind == model.DramaJobSegmentPrompt && payload.Rewrite.Prompt != nil {
+		payload.Rewrite.Prompt.Model = choice
+	} else {
+		return job.PayloadJSON, false, nil
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return "", false, err
+	}
+	return string(encoded), true, nil
+}
+
+func dramaTextChoiceForJob(models DramaModels, kind string) (DramaModelChoice, bool) {
+	switch kind {
+	case model.DramaJobBible:
+		return models.textFor(DramaStepBible), true
+	case model.DramaJobPlan:
+		return models.textFor(DramaStepPlan), true
+	case model.DramaJobScript:
+		return models.textFor(DramaStepScript), true
+	case model.DramaJobSegmentPrompt:
+		return models.textFor(DramaStepPrompt), true
+	default:
+		return DramaModelChoice{}, false
+	}
+}
+
+func dramaTextTaskUsesChoice(task *model.Task, choice DramaModelChoice) bool {
+	if choice.LogicalModelID != "" {
+		return task.LogicalModelID != "" && task.LogicalModelID == choice.LogicalModelID
+	}
+	// Very old tasks did not persist a model identity. Keep their replay behavior
+	// because there is no reliable evidence that the model changed.
+	if strings.TrimSpace(task.Model) == "" {
+		return true
+	}
+	return dramaModelKeyMatches(strings.TrimSpace(task.Model), strings.TrimSpace(choice.ChannelID), strings.TrimSpace(choice.ModelKey))
+}
+
+// dramaModelKeyMatches accepts both the current channel model key and the
+// historical CHANNEL_ID::MODEL_KEY value persisted by older task creators.
+func dramaModelKeyMatches(actual, channelID, expected string) bool {
+	actual = strings.TrimSpace(actual)
+	channelID = strings.TrimSpace(channelID)
+	expected = strings.TrimSpace(expected)
+	if actual == expected {
+		return true
+	}
+	if separator := strings.LastIndex(actual, "::"); separator >= 0 {
+		prefix, modelKey := strings.TrimSpace(actual[:separator]), strings.TrimSpace(actual[separator+2:])
+		return modelKey == expected && prefix == channelID
+	}
+	return false
 }
 
 type GenerateDramaSegmentsRequest struct {
@@ -1274,39 +1378,6 @@ func queueUnrequestedDramaCastImages(repo *repository.Repository, projectID stri
 		}
 	}
 	return nil
-}
-
-// recoverFailedDramaCastImage 若该设定最近一次失败作业对应的任务仍有作品恢复检查点，
-// 则重新排队下载/保存并恢复作业与槽位为运行中，返回 true 表示已接管、无需重新生成。
-func (s *Service) recoverFailedDramaCastImage(tx *repository.Repository, projectID, castID string) (bool, error) {
-	job, err := tx.LatestFailedDramaCastImageJob(projectID, castID)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	task, err := tx.Task(job.TaskID)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if !s.dramaTaskMediaRecoveryRetryable(task) {
-		return false, nil
-	}
-	if err := tx.RequeueTaskMediaRecovery(task, task.MediaRecoveryJSON); err != nil {
-		if errors.Is(err, repository.ErrTaskStateConflict) {
-			return false, nil
-		}
-		return false, err
-	}
-	job.Status, job.Error, job.FinishedAt = model.DramaJobRunning, "", nil
-	if err := tx.SaveDramaJob(job); err != nil {
-		return false, err
-	}
-	return tx.UpdateDramaCastIf(castID, []string{model.DramaMediaFailed}, map[string]any{"image_status": model.DramaMediaRunning})
 }
 
 // ReleaseDramaMedia 是手动生图模式的“开始生图”：先确认剧情、分镜和资产，再按需放行。

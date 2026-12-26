@@ -20,7 +20,7 @@ import {
 } from "@/lib/text-thinking";
 
 import { DEFAULT_MODEL_PRIORITY, DEFAULT_VIDEO_PROCESSING_MAX_SOURCE_SECONDS, MAX_MODEL_PRIORITY, defaultImageCapabilityConfig, defaultModelCapabilityConfig, modelPriorityOf, normalizeModelCapabilityConfig, type ImageCapabilityConfig, type ImageResponseFormat, type ModelCapabilityConfig, type TextCapabilityConfig, type VideoCapabilityConfig } from "@/lib/model-capabilities";
-import type { ModelProtocol, ModelProtocolWorkflow } from "@/lib/model-protocols";
+import type { ModelProtocol, ModelProtocolDefinition, ModelProtocolWorkflow } from "@/lib/model-protocols";
 import { ImageParameterSchemaEditor, ImageParameterSizeEditor } from "@/components/image-parameter-fields";
 import { updateImageParameterSchema, resolveImageParameters, type ImageParameter } from "@/lib/image-parameters";
 import { cleanVideoScreenSpecValues, findProtocolWorkflow, resolveWorkflowVideoScreenSpec, updateWorkflowVideoScreenSpec } from "@/lib/video-screen-specs";
@@ -49,6 +49,7 @@ type Props = {
     value?: ModelCapabilityConfig;
     onChange?: (value: ModelCapabilityConfig) => void;
     protocol?: ModelProtocol;
+    definition?: ModelProtocolDefinition;
     capability?: "text" | "image" | "video" | "audio";
     model?: string;
     workflows?: ModelProtocolWorkflow[];
@@ -58,7 +59,7 @@ type Props = {
     section?: "all" | "protocol" | "references" | "priority";
 };
 
-export function ModelCapabilityEditor({ value, onChange, protocol, capability = "video", model = "", workflows = [], imageParameters, disabled = false, templateEditing = false, section = "all" }: Props) {
+export function ModelCapabilityEditor({ value, onChange, protocol, definition, capability = "video", model = "", workflows = [], imageParameters, disabled = false, templateEditing = false, section = "all" }: Props) {
     if (section === "priority") {
         return <PriorityEditor value={value} onChange={onChange} disabled={disabled} />;
     }
@@ -72,7 +73,7 @@ export function ModelCapabilityEditor({ value, onChange, protocol, capability = 
         return <TextCapabilityEditor value={value} onChange={onChange} protocol={protocol} disabled={disabled} section={section} />;
     }
     if (capability === "image") {
-        return <ImageCapabilityEditor value={value} onChange={onChange} protocol={protocol} model={model} imageParameters={imageParameters} disabled={disabled} templateEditing={templateEditing} section={section} />;
+        return <ImageCapabilityEditor value={value} onChange={onChange} protocol={protocol} definition={definition} model={model} imageParameters={imageParameters} disabled={disabled} templateEditing={templateEditing} section={section} />;
     }
     const workflow = findProtocolWorkflow(workflows, protocol, model);
     const storedProfile = normalizeModelCapabilityConfig(value || defaultModelCapabilityConfig(protocol, model)).video!;
@@ -540,15 +541,25 @@ function ImageCapabilityEditor({
     value,
     onChange,
     protocol,
+    definition,
     model,
     imageParameters,
     disabled,
     templateEditing,
     section,
-}: Required<Pick<Props, "model" | "disabled">> & Pick<Props, "value" | "onChange" | "protocol" | "section" | "imageParameters" | "templateEditing">) {
+}: Required<Pick<Props, "model" | "disabled">> & Pick<Props, "value" | "onChange" | "protocol" | "definition" | "section" | "imageParameters" | "templateEditing">) {
     const stored = normalizeModelCapabilityConfig(value || { version: 1, image: defaultImageCapabilityConfig(protocol, model) }).image!;
     const profile = imageParameters ? resolveImageParameters(stored, imageParameters, model, protocol) : stored;
     const update = (patch: Partial<ImageCapabilityConfig>) => onChange?.({ version: 1, image: { ...profile, ...patch } });
+    const interactionsField = definition?.parameters?.some((parameter) => parameter.name === "extra.imageInteractions") && (
+        <ParameterField
+            label="Interactions 协议"
+            description="开启后，该渠道模型通过 /v1beta/interactions 生成图片"
+            supported={profile.interactions?.supported === true}
+            disabled={disabled}
+            onChange={(supported) => update({ interactions: { supported } })}
+        />
+    );
     const updateReferences = (patch: Partial<ImageCapabilityConfig["references"]>) => update({ references: { ...profile.references, ...patch } });
     const updateSize = (patch: Partial<ImageCapabilityConfig["size"]>) => update({ size: { ...profile.size, ...patch } });
     const updateQuality = (patch: Partial<ImageCapabilityConfig["quality"]>) => update({ quality: { ...profile.quality, ...patch } });
@@ -592,6 +603,7 @@ function ImageCapabilityEditor({
                     }
                 />
                 <ImageResponseFormatEditor value={profile.responseFormat} disabled={disabled} onChange={(responseFormat) => update({ responseFormat })} />
+                {interactionsField}
             </div>
         );
     }
@@ -650,6 +662,7 @@ function ImageCapabilityEditor({
                         <NumberField label="单次生成张数" value={profile.maxOutputs} min={1} disabled={disabled} onChange={(maxOutputs) => update({ maxOutputs: maxOutputs || 1 })} />
                     </ProtocolParameterCard>
                     <ProtocolParameterCard step="03" title="可选参数" description="控制质量、背景与响应格式">
+                        {interactionsField}
                         <ParameterField label="图片质量" description="发送 quality 参数" supported={profile.quality.supported} disabled={disabled} onChange={(supported) => updateQuality({ supported })} />
                         {profile.quality.supported ? (
                             <div className="admin-capability-spec-grid">
@@ -734,6 +747,7 @@ function ImageCapabilityEditor({
             </CapabilityGroup>
 
             <CapabilityGroup title="可选参数" description="质量、背景与响应格式等非必填能力">
+                {interactionsField}
                 <ParameterField label="图片质量" description="发送 quality 参数" supported={profile.quality.supported} disabled={disabled} onChange={(supported) => updateQuality({ supported })} />
                 {profile.quality.supported ? (
                     <div className="grid gap-3 sm:grid-cols-2">

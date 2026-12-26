@@ -34,9 +34,13 @@ var videoModelPresets = func() map[[2]string]VideoCapabilityConfig {
 }()
 
 func officialVideoPreset(provider, modelName string) *VideoCapabilityConfig {
-	profile, ok := videoModelPresets[[2]string{provider, strings.TrimSpace(modelName)}]
+	lookupProvider := provider
+	if lookupProvider == string(model.ChannelInterfaceVolcengineArkAgentPlanVideo) {
+		lookupProvider = string(model.ChannelInterfaceVolcengineArkVideo)
+	}
+	profile, ok := videoModelPresets[[2]string{lookupProvider, strings.TrimSpace(modelName)}]
 	if !ok {
-		profile, ok = videoModelPresets[[2]string{provider, "*"}]
+		profile, ok = videoModelPresets[[2]string{lookupProvider, "*"}]
 	}
 	if !ok && provider == "volcengine-ark-seedance-25" {
 		profile, ok = videoModelPresets[[2]string{provider, ""}]
@@ -80,6 +84,8 @@ func DefaultImageCapabilityConfig(protocol string, modelName string) *ImageCapab
 		// OpenAI Images 只收 WIDTHxHEIGHT：默认配置声明了 1K/2K/4K，就必须自带档位换算表，
 		// 否则运行时换算会被静默跳过（见 imageSizePresetMissing），实际出图档位与所选档位不一致。
 		image.Size.Presets = openAIImageDefaultSizePresets()
+		// 默认不启用分辨率选择，按 1k 档位换算画幅比例。
+		image.Size.DefaultTier = "1k"
 	case "km-kemei-seedream":
 		image.References.MaxImages = 10
 		image.References.MaskSupported = false
@@ -252,9 +258,12 @@ func DefaultModelCapabilityConfigForModel(protocol string, modelName string) *Mo
 		video.GenerateAudio = VideoBooleanConfig{}
 		video.Watermark = VideoBooleanConfig{}
 	case model.ChannelInterfaceVolcengineArkVideo, model.ChannelInterfaceVolcengineArkAgentPlanVideo:
-		video.Operations = append(video.Operations, "reference_to_video", "audio_to_video")
+		video.Operations = append(video.Operations, "reference_to_video")
 		video.References.MaxVideos, video.References.MaxAudios = 3, 3
 		video.References.MaxVideoBytes, video.References.MaxAudioBytes = 200*1024*1024, 15*1024*1024
+		video.References.MaxTotalVideoDuration, video.References.MaxTotalAudioDuration = ptr(15), ptr(15)
+		video.Duration = VideoDurationConfig{Selection: "range", Min: 1, Max: 15, Step: 1, Default: 5}
+		video.Ratios = []string{"adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}
 		video.GenerateAudio = VideoBooleanConfig{Supported: true, Default: true}
 		video.Watermark = VideoBooleanConfig{Supported: true, Default: false}
 		video.Resolutions = []string{"480p", "720p", "1080p"}
