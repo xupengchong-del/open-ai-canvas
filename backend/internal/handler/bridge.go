@@ -697,6 +697,16 @@ func RegisterBridgeRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, res)
 	}))
+	// 模型 key 可能含 "/"（如视频模型「004系列/sd2.0(...)」），放在路径参数里会被 URL 解码后拆段导致路由不匹配，改用查询参数。
+	v1.GET("/models/schema", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
+		res, err := svc.BridgeGetModelSchema(dev, c.Query("model"))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, res)
+	}))
+	// 旧路径保留给不带斜杠的模型 ID 的旧客户端。
 	v1.GET("/models/:id/schema", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
 		res, err := svc.BridgeGetModelSchema(dev, c.Param("id"))
 		if err != nil {
