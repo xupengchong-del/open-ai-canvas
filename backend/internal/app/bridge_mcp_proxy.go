@@ -113,6 +113,65 @@ func (s *Service) BridgeMCPGetCanvas(device *model.BridgeDevice, canvasID string
 	}, nil
 }
 
+// bridgeCanvasConnection 生成画布前端使用的标准连线对象。字段必须是 fromNodeId/toNodeId：
+// 前端画布同步 rebase 会按端点过滤连线，写成 from/to/source/target 会被当成无效连线回写清空。
+func bridgeCanvasConnection(fromID, toID string) map[string]any {
+	return map[string]any{
+		"id":              "conn_" + newID(),
+		"fromNodeId":      fromID,
+		"toNodeId":        toID,
+		"fromAnchorRatio": 0.5,
+		"toAnchorRatio":   0.5,
+	}
+}
+
+func canvasNodeExists(nodes []map[string]any, id string) bool {
+	for _, node := range nodes {
+		if stringValue(node["id"]) == id {
+			return true
+		}
+	}
+	return false
+}
+
+func bridgeConnectionEndpoints(conn map[string]any) (string, string) {
+	from := firstNonEmpty(strings.TrimSpace(stringValue(conn["fromNodeId"])), strings.TrimSpace(stringValue(conn["from"])))
+	to := firstNonEmpty(strings.TrimSpace(stringValue(conn["toNodeId"])), strings.TrimSpace(stringValue(conn["to"])))
+	return from, to
+}
+
+func canvasConnectionExists(conns []map[string]any, fromID, toID string) bool {
+	for _, conn := range conns {
+		from, to := bridgeConnectionEndpoints(conn)
+		if from == fromID && to == toID {
+			return true
+		}
+	}
+	return false
+}
+
+func bridgeConnectionTouches(conn map[string]any, nodeID string) bool {
+	from, to := bridgeConnectionEndpoints(conn)
+	return from == nodeID || to == nodeID
+}
+
+func mergeBridgeNodePosition(current any, next any) any {
+	nextPos, ok := next.(map[string]any)
+	if !ok {
+		return next
+	}
+	merged := map[string]any{}
+	if curPos, ok := current.(map[string]any); ok {
+		for k, v := range curPos {
+			merged[k] = v
+		}
+	}
+	for k, v := range nextPos {
+		merged[k] = v
+	}
+	return merged
+}
+
 func (s *Service) BridgeMCPApplyCanvasOps(device *model.BridgeDevice, canvasID string, req BridgeMCPCanvasOpRequest) (map[string]any, error) {
 	if err := s.requireLocalBridgeEnabled(); err != nil {
 		return nil, err
@@ -183,13 +242,10 @@ func (s *Service) BridgeMCPApplyCanvasOps(device *model.BridgeDevice, canvasID s
 			}
 			nodes = append(nodes, node)
 			if fromID := strings.TrimSpace(stringValue(op["connectFrom"])); fromID != "" {
-				conns = append(conns, map[string]any{
-					"id":     "conn_" + newID(),
-					"from":   fromID,
-					"to":     nodeID,
-					"source": fromID,
-					"target": nodeID,
-				})
+				if !canvasNodeExists(nodes, fromID) {
+					return nil, kernel.NotFound("连线起点节点不存在: " + fromID)
+				}
+				conns = append(conns, bridgeCanvasConnection(fromID, nodeID))
 			}
 			applied++
 		case "update_node":
@@ -201,13 +257,16 @@ func (s *Service) BridgeMCPApplyCanvasOps(device *model.BridgeDevice, canvasID s
 			found := false
 			for i := range nodes {
 				if stringValue(nodes[i]["id"]) == targetID {
-					for _, k := range []string{"title", "content", "position"} {
+					for _, k := range []string{"title", "content"} {
 						if v, ok := patch[k]; ok {
 							if sVal, ok := v.(string); ok && k == "content" {
 								v = truncateRunes(sVal, 8000)
 							}
 							nodes[i][k] = v
 						}
+					}
+					if v, ok := patch["position"]; ok {
+						nodes[i]["position"] = mergeBridgeNodePosition(nodes[i]["position"], v)
 					}
 					found = true
 					break
@@ -218,18 +277,24 @@ func (s *Service) BridgeMCPApplyCanvasOps(device *model.BridgeDevice, canvasID s
 			}
 			applied++
 		case "connect_nodes":
-			fromID := strings.TrimSpace(stringValue(op["fromNodeId"]))
-			toID := strings.TrimSpace(stringValue(op["toNodeId"]))
+			// 兼容旧客户端用 from/to 作为别名；存储一律写标准字段 fromNodeId/toNodeId。
+			fromID := firstNonEmpty(strings.TrimSpace(stringValue(op["fromNodeId"])), strings.TrimSpace(stringValue(op["from"])))
+			toID := firstNonEmpty(strings.TrimSpace(stringValue(op["toNodeId"])), strings.TrimSpace(stringValue(op["to"])))
 			if fromID == "" || toID == "" {
 				return nil, kernel.BadAuthRequest("connect_nodes 必须提供 fromNodeId 和 toNodeId")
 			}
-			conns = append(conns, map[string]any{
-				"id":     "conn_" + newID(),
-				"from":   fromID,
-				"to":     toID,
-				"source": fromID,
-				"target": toID,
-			})
+			if fromID == toID {
+				return nil, kernel.BadAuthRequest("节点不能连接到自身")
+			}
+			if !canvasNodeExists(nodes, fromID) {
+				return nil, kernel.NotFound("连线起点节点不存在: " + fromID)
+			}
+			if !canvasNodeExists(nodes, toID) {
+				return nil, kernel.NotFound("连线终点节点不存在: " + toID)
+			}
+			if !canvasConnectionExists(conns, fromID, toID) {
+				conns = append(conns, bridgeCanvasConnection(fromID, toID))
+			}
 			applied++
 		case "delete_node":
 			targetID := strings.TrimSpace(stringValue(op["nodeId"]))
@@ -240,6 +305,14 @@ func (s *Service) BridgeMCPApplyCanvasOps(device *model.BridgeDevice, canvasID s
 				}
 			}
 			nodes = filtered
+			keptConns := conns[:0]
+			for _, c := range conns {
+				if bridgeConnectionTouches(c, targetID) {
+					continue
+				}
+				keptConns = append(keptConns, c)
+			}
+			conns = keptConns
 			applied++
 		default:
 			return nil, kernel.BadAuthRequest("不支持的画布操作类型: " + opType)

@@ -403,7 +403,7 @@ yc canvas connect --from n_ep1 --to n_shot_01
 ```
 
 #### `yc canvas batch [canvasId]`
-一次原子提交 1~25 项画布操作（`add_node` / `update_node` / `connect_nodes` / `delete_node`）。
+一次原子提交 1~25 项画布操作（`add_node` / `update_node` / `connect_nodes` / `delete_node`）。字段：`add_node` 用 `nodeId` / `nodeType` / `title` / `content` / `resourceId` / `afterNodeId` / `connectFrom` / `position`；`update_node` 用 `nodeId` + `patch`；`connect_nodes` 用 `fromNodeId` + `toNodeId`；`delete_node` 用 `nodeId`。
 
 | 参数 | 类型 | 必填 / 默认 | 说明 |
 | --- | --- | --- | --- |

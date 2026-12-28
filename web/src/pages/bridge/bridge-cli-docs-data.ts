@@ -542,7 +542,8 @@ export function buildCliCommands(origin: string): CliCommandDoc[] {
   "expectedRevision": 1,
   "ops": [
     { "type": "add_node", "nodeId": "n1", "nodeType": "text", "title": "分镜01", "content": "特写：雨滴打在青石板上" },
-    { "type": "add_node", "nodeId": "n2", "nodeType": "image", "title": "起幅图", "afterNodeId": "n1", "connectFrom": "n1" }
+    { "type": "add_node", "nodeId": "n2", "nodeType": "image", "title": "起幅图", "afterNodeId": "n1", "connectFrom": "n1" },
+    { "type": "connect_nodes", "fromNodeId": "n2", "toNodeId": "n1" }
   ]
 }
 EOF`,
