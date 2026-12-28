@@ -160,6 +160,58 @@ func TestBridgeV1CanvasLifecycleAndAutoLayoutOps(t *testing.T) {
 	if stringValue(fullRes["mode"]) != "full" {
 		t.Fatalf("expected full mode, got %#v", fullRes["mode"])
 	}
+	fullConns, _ := fullRes["connections"].([]map[string]any)
+	if len(fullConns) != 1 {
+		t.Fatalf("expected 1 connection, got %#v", fullConns)
+	}
+	if stringValue(fullConns[0]["fromNodeId"]) != "n_script" || stringValue(fullConns[0]["toNodeId"]) != "n_shot_1" {
+		t.Fatalf("expected canonical connection fields fromNodeId/toNodeId, got %#v", fullConns[0])
+	}
+	if _, legacy := fullConns[0]["from"]; legacy {
+		t.Fatalf("connection must not keep legacy from/to fields: %#v", fullConns[0])
+	}
+
+	// connect_nodes 写入标准端点字段并去重，删除节点时同步清理关联连线。
+	if _, err := svc.BridgeMCPApplyCanvasOps(dev, canvasID, BridgeMCPCanvasOpRequest{
+		ExpectedRevision: 2,
+		Ops: []map[string]any{
+			{"type": "add_node", "nodeId": "n_img_2", "nodeType": "image", "title": "镜头02"},
+			{"type": "connect_nodes", "fromNodeId": "n_img_2", "toNodeId": "n_script"},
+			{"type": "connect_nodes", "fromNodeId": "n_img_2", "toNodeId": "n_script"},
+		},
+	}); err != nil {
+		t.Fatalf("connect_nodes failed: %v", err)
+	}
+	fullRes, err = svc.BridgeGetCanvasWithOptions(dev, canvasID, BridgeGetCanvasOptions{Mode: "full"})
+	if err != nil {
+		t.Fatalf("get canvas full failed: %v", err)
+	}
+	connsAfterConnect, _ := fullRes["connections"].([]map[string]any)
+	if len(connsAfterConnect) != 2 {
+		t.Fatalf("expected duplicate connect_nodes to be skipped, got %#v", connsAfterConnect)
+	}
+	foundNewEdge := false
+	for _, edge := range connsAfterConnect {
+		if stringValue(edge["fromNodeId"]) == "n_img_2" && stringValue(edge["toNodeId"]) == "n_script" {
+			foundNewEdge = true
+		}
+	}
+	if !foundNewEdge {
+		t.Fatalf("expected canonical edge n_img_2 -> n_script, got %#v", connsAfterConnect)
+	}
+	if _, err := svc.BridgeMCPApplyCanvasOps(dev, canvasID, BridgeMCPCanvasOpRequest{
+		ExpectedRevision: 3,
+		Ops:              []map[string]any{{"type": "delete_node", "nodeId": "n_img_2"}},
+	}); err != nil {
+		t.Fatalf("delete_node failed: %v", err)
+	}
+	fullRes, err = svc.BridgeGetCanvasWithOptions(dev, canvasID, BridgeGetCanvasOptions{Mode: "full"})
+	if err != nil {
+		t.Fatalf("get canvas full failed: %v", err)
+	}
+	if connsAfterDelete, _ := fullRes["connections"].([]map[string]any); len(connsAfterDelete) != 1 {
+		t.Fatalf("expected connection touching deleted node to be removed, got %#v", connsAfterDelete)
+	}
 }
 
 func TestBridgeV1DramasResourcesModelsAndSkillBundle(t *testing.T) {

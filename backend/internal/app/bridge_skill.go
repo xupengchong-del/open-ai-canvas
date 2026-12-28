@@ -178,7 +178,8 @@ func bridgeSkillCanvasPlaybook() string {
    {
      "ops": [
        { "type": "add_node", "nodeId": "n_script", "nodeType": "text", "title": "本集大纲", "content": "暴雨夜退婚..." },
-       { "type": "add_node", "nodeId": "n_shot1", "nodeType": "image", "title": "镜01起幅", "resourceId": "res_xxx", "afterNodeId": "n_script", "connectFrom": "n_script" }
+       { "type": "add_node", "nodeId": "n_shot1", "nodeType": "image", "title": "镜01起幅", "resourceId": "res_xxx", "afterNodeId": "n_script", "connectFrom": "n_script" },
+       { "type": "connect_nodes", "fromNodeId": "n_shot1", "toNodeId": "n_script" }
      ]
    }
    ` + "```" + `

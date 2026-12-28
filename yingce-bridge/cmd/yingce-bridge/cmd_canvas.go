@@ -395,8 +395,7 @@ func runCanvasNodeAdd(ctx context.Context, args []string, opts outputOpts) error
 		}
 	})
 	if hasXY && !*autoLayout {
-		op["x"] = *xPos
-		op["y"] = *yPos
+		op["position"] = map[string]any{"x": *xPos, "y": *yPos}
 	}
 
 	raw, err := client.DoRaw(ctx, http.MethodPost, "/canvases/"+url.PathEscape(canvasID)+"/ops", map[string]any{
@@ -446,20 +445,26 @@ func runCanvasNodeUpdate(ctx context.Context, args []string, opts outputOpts) er
 		"type":   "update_node",
 		"nodeId": nodeID,
 	}
+	patch := map[string]any{}
 	setFlags := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
 	if setFlags["title"] {
-		op["title"] = *title
+		patch["title"] = *title
 	}
 	if setFlags["content"] || setFlags["content-file"] {
-		op["content"] = bodyText
+		patch["content"] = bodyText
 	}
-	if setFlags["x"] {
-		op["x"] = *xPos
+	if setFlags["x"] || setFlags["y"] {
+		position := map[string]any{}
+		if setFlags["x"] {
+			position["x"] = *xPos
+		}
+		if setFlags["y"] {
+			position["y"] = *yPos
+		}
+		patch["position"] = position
 	}
-	if setFlags["y"] {
-		op["y"] = *yPos
-	}
+	op["patch"] = patch
 	raw, err := client.DoRaw(ctx, http.MethodPost, "/canvases/"+url.PathEscape(canvasID)+"/ops", map[string]any{
 		"expectedRevision": *rev,
 		"ops":              []map[string]any{op},
@@ -542,7 +547,7 @@ func runCanvasConnect(ctx context.Context, args []string, opts outputOpts) error
 	raw, err := client.DoRaw(ctx, http.MethodPost, "/canvases/"+url.PathEscape(canvasID)+"/ops", map[string]any{
 		"expectedRevision": *rev,
 		"ops": []map[string]any{
-			{"type": "connect_nodes", "from": strings.TrimSpace(*fromID), "to": strings.TrimSpace(*toID)},
+			{"type": "connect_nodes", "fromNodeId": strings.TrimSpace(*fromID), "toNodeId": strings.TrimSpace(*toID)},
 		},
 	})
 	if err != nil {
