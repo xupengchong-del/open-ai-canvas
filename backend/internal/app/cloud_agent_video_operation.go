@@ -43,20 +43,28 @@ func (s *Service) resolveCloudAgentMediaOperation(a cloudAgentMediaArgs, refs ma
 		// 显式帧已确定操作；模型是否接受该操作仍由后续统一准入校验。
 		return "image_to_video", nil
 	}
+	operation, err := s.resolveVideoOperation(a.LogicalModelID, a.ChannelID, a.ChannelModelKey, refs)
+	if err == nil && operation == "" {
+		return "", cloudAgentFieldError("logicalModelId", "unsupported_value", "所选视频模型不支持当前参考素材")
+	}
+	return operation, err
+}
+
+func (s *Service) resolveVideoOperation(logicalID, channelID, modelKey string, refs map[string]any) (string, error) {
 	var operations []string
 	defaultOperation := ""
-	if a.LogicalModelID != "" {
+	if logicalID != "" {
 		snapshot, err := s.routeCatalogSnapshot()
 		if err != nil {
 			return "", err
 		}
-		cached, exists := snapshot.Models[a.LogicalModelID]
+		cached, exists := snapshot.Models[logicalID]
 		if !exists {
 			return "", InvalidModelSelection("指定的逻辑模型不存在")
 		}
 		operations = cached.ProductSpec.Operations
 	} else {
-		item, err := s.repo.ChannelModelByKey(a.ChannelID, a.ChannelModelKey)
+		item, err := s.repo.ChannelModelByKey(channelID, modelKey)
 		if err != nil {
 			return "", InvalidModelSelection("指定的模型不存在")
 		}
@@ -69,9 +77,5 @@ func (s *Service) resolveCloudAgentMediaOperation(a cloudAgentMediaArgs, refs ma
 		}
 		operations, defaultOperation = profile.Video.Operations, profile.Video.DefaultOperation
 	}
-	operation := cloudAgentVideoOperation(operations, defaultOperation, lenAnySlice(refs["referenceImages"]), lenAnySlice(refs["referenceVideos"]), lenAnySlice(refs["referenceAudios"]))
-	if operation == "" {
-		return "", cloudAgentFieldError("logicalModelId", "unsupported_value", "所选视频模型不支持当前参考素材")
-	}
-	return operation, nil
+	return cloudAgentVideoOperation(operations, defaultOperation, lenAnySlice(refs["referenceImages"]), lenAnySlice(refs["referenceVideos"]), lenAnySlice(refs["referenceAudios"])), nil
 }

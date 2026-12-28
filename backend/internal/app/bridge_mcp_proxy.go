@@ -116,6 +116,16 @@ func canvasConnectionExists(conns []map[string]any, fromID, toID string) bool {
 	return false
 }
 
+func checkBridgeRevision(current, expected int64) error {
+	if expected < 0 {
+		return kernel.BadAuthRequest("画布版本不能为负数")
+	}
+	if expected > 0 && current != expected {
+		return kernel.NewAppError(409, "画布版本已更新，请先重新读取画布状态再提交修改")
+	}
+	return nil
+}
+
 func (s *Service) BridgeMCPApplyCanvasOps(device *model.BridgeDevice, canvasID string, req BridgeMCPCanvasOpRequest) (map[string]any, error) {
 	if err := s.requireActiveBridgeDevice(device); err != nil {
 		return nil, err
@@ -130,11 +140,8 @@ func (s *Service) BridgeMCPApplyCanvasOps(device *model.BridgeDevice, canvasID s
 	if err != nil {
 		return nil, err
 	}
-	if req.ExpectedRevision < 0 {
-		return nil, kernel.BadAuthRequest("画布版本不能为负数")
-	}
-	if req.ExpectedRevision > 0 && row.Revision != req.ExpectedRevision {
-		return nil, kernel.NewAppError(409, "画布版本已更新，请先重新读取画布状态再提交修改")
+	if err := checkBridgeRevision(row.Revision, req.ExpectedRevision); err != nil {
+		return nil, err
 	}
 	var payload map[string]any
 	if err := json.Unmarshal([]byte(row.PayloadJSON), &payload); err != nil {

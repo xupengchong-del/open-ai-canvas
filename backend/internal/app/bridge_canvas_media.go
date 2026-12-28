@@ -82,32 +82,41 @@ func (s *Service) saveBridgeCanvas(userID string, payload map[string]any, nodes 
 	if err != nil {
 		return UserDataSummary{}, err
 	}
-	host := canvasHost{svc: s}
 	var result UserDataSummary
-	activity := map[string]int{}
-	err = host.WithStorageLock(func() error {
-		return s.repo.Transaction(func(tx *repository.Repository) error {
-			h := &bridgeCanvasTx{canvasHost: host, repo: tx, policy: policy.Resource, activity: activity, assetIDs: make(map[string]string)}
-			domain := canvas.New(tx, h)
-			for _, node := range nodes {
-				if id := pending[stringValue(node["id"])]; id != "" {
-					if err := h.bindMedia(domain, userID, node, id); err != nil {
-						return err
-					}
+	err = s.withBridgeCanvasTransaction(userID, policy.Resource, func(h *bridgeCanvasTx, domain *canvas.Service) error {
+		for _, node := range nodes {
+			if id := pending[stringValue(node["id"])]; id != "" {
+				if err := h.bindMedia(domain, userID, node, id); err != nil {
+					return err
 				}
 			}
-			var saveErr error
-			result, saveErr = save(domain)
-			return saveErr
-		})
+		}
+		var saveErr error
+		result, saveErr = save(domain)
+		return saveErr
 	})
 	if err != nil {
 		return UserDataSummary{}, err
 	}
+	return result, nil
+}
+
+func (s *Service) withBridgeCanvasTransaction(userID string, policy RuntimeResourcePolicy, apply func(*bridgeCanvasTx, *canvas.Service) error) error {
+	host := canvasHost{svc: s}
+	activity := map[string]int{}
+	err := host.WithStorageLock(func() error {
+		return s.repo.Transaction(func(tx *repository.Repository) error {
+			h := &bridgeCanvasTx{canvasHost: host, repo: tx, policy: policy, activity: activity, assetIDs: make(map[string]string)}
+			return apply(h, canvas.New(tx, h))
+		})
+	})
+	if err != nil {
+		return err
+	}
 	for event, count := range activity {
 		host.RecordActivity(userID, event, count)
 	}
-	return result, nil
+	return nil
 }
 
 func (h *bridgeCanvasTx) bindMedia(domain *canvas.Service, userID string, node map[string]any, id string) error {
@@ -161,18 +170,22 @@ func (h *bridgeCanvasTx) bindMedia(domain *canvas.Service, userID string, node m
 	return nil
 }
 
+func bridgeAssetMatches(asset model.Asset, key string) bool {
+	var item struct {
+		Data struct {
+			StorageKey string `json:"storageKey"`
+		} `json:"data"`
+	}
+	return asset.Status != model.AssetVersionStatusArchived && json.Unmarshal([]byte(asset.PayloadJSON), &item) == nil && item.Data.StorageKey == key
+}
+
 func (h *bridgeCanvasTx) mediaAsset(domain *canvas.Service, userID, kind, title, key string, res *model.Resource) (string, error) {
 	candidates, err := h.repo.MediaAssetsByStorageKeyHint(userID, key, []string{kind}, 100)
 	if err != nil {
 		return "", err
 	}
 	for _, asset := range candidates {
-		var item struct {
-			Data struct {
-				StorageKey string `json:"storageKey"`
-			} `json:"data"`
-		}
-		if asset.Status != model.AssetVersionStatusArchived && json.Unmarshal([]byte(asset.PayloadJSON), &item) == nil && item.Data.StorageKey == key {
+		if bridgeAssetMatches(asset, key) {
 			return asset.ID, nil
 		}
 	}

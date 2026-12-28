@@ -567,7 +567,7 @@ description: 通过 yingce-bridge CLI（短别名 yc）与本地 stdio MCP 操�
 4. **先探模型 schema，再填参数**：不确定支持画幅/时长/分辨率时，先执行 `+"`yc model list`"+` 与 `+"`yc model schema <modelId>`"+`，不要凭记忆猜参数。
 5. **高消耗与删除操作必须二次确认**：启动整部短剧流水线（`+"`yc drama start`"+`）、批量重试失败视频或删除节点前，向用户简要汇报将要执行的操作与当前积分余额。
 6. **严禁触碰凭证文件**：不要读取或打印 `+"`~/.yingce-bridge/`"+` 中的密钥、Token 或私钥文件。
-7. **生成前先确认**：用 `+"`yingce-bridge canvas generate`"+`（MCP: `+"`yingce_run_generation`"+`）触发生成前先用 `+"`yc model schema`"+` 核对参数；视频或批量生成先向用户确认模型、数量与时长，不要重复提交。
+7. **生成前先确认**：先用 yc model schema 核对参数。视频或批量生成前向用户确认模型、数量与时长。yingce-bridge canvas generate 用 --node 指定同类型输出节点，用 --rev 指定版本。按顺序重复传 --reference-node 或用 --reference-images 传图片标识数组。MCP 工具 yingce_run_generation 对应 referenceNodeIds 或 referenceImages、expectedRevision。省略引用时只读取目标入线和上游文本节点的素材，无连线时要显式选图。提交后查 task.id，不要重复提交。
 
 ## 按场景查阅参考手册
 - 全量 CLI 命令表：`+"`references/cli-reference.md`"+`

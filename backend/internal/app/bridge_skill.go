@@ -65,7 +65,7 @@ yingce-bridge canvas node add [canvasId] --type text --title "镜01" --content-f
 yingce-bridge canvas node add [canvasId] --type image --title "主角定妆" --upload ./hero.png --connect-from <prevNodeId> --json
 yingce-bridge canvas batch [canvasId] --file ./ops.json --json
 yingce-bridge canvas generate --mode image --model <模型> --prompt "提示词" --node <nodeId> --wait --json
-yingce-bridge canvas generate --mode video --model <模型> --prompt "提示词" --title "镜01" --wait --json
+yingce-bridge canvas generate --mode video --model <模型> --prompt "提示词" --reference-node <图片节点1> --reference-node <图片节点2> --title "镜01" --wait --json
 `+"```"+`
 
 ### 短剧项目、资源库与模型探查
@@ -152,7 +152,7 @@ func bridgeSkillCLIReference(origin string) string {
 | 画布 | `+"`canvas node get [canvasId] <nodeId>`"+` | 精准读取单个节点完整正文与资源 |
 | 画布 | `+"`canvas node add [canvasId] --type <t> --title <标题> [...]`"+` | 新增节点（支持 `+"`--content-file`"+`、`+"`--upload`"+`、`+"`--resource`"+`、`+"`--after`"+`、`+"`--connect-from`"+`） |
 | 画布 | `+"`canvas node update / delete`"+`、`+"`canvas connect`"+`、`+"`canvas batch --file ops.json`"+` | 更新、删除、连线或原子批量修改 |
-| 画布 | `+"`canvas generate --mode image\\|video --model <模型> --prompt <提示词> [--node <id>] [--options JSON] [--wait]`"+` | 在画布上直接触发生成并回绑节点 |
+| 画布 | `+"`canvas generate --mode image\\|video --model <模型> --prompt <提示词> [--node <id>] [--rev n] [--reference-node id] [--reference-images JSON] [--options JSON] [--wait]`"+` | 同类型输出节点可省略。参考节点按顺序重复指定，或传图片标识数组 |
 | 短剧 | `+"`drama list / get / episodes / episode get / casts`"+` | 查询短剧项目、分集剧本分镜与角色场景定妆 |
 | 短剧 | `+"`drama create --name <名> --file <正文> [--format novel\\|script\\|storyboard] [--start]`"+` | 创建短剧草稿或直接开工 |
 | 短剧 | `+"`drama start / pause / retry [--scope all\\|images\\|videos]`"+` | 启动、暂停或一键重试失败项 |
@@ -197,6 +197,8 @@ func bridgeSkillCanvasPlaybook() string {
 1. 先查模型参数：` + "`yingce-bridge model schema <modelId> --json`" + `
 2. 已有节点触发生成：` + "`yingce-bridge canvas generate --mode image --node n_shot1 --model <模型> --prompt \"提示词\" --wait --json`" + `
 3. 自动新建节点并生成：` + "`yingce-bridge canvas generate --mode video --title \"镜01\" --model <模型> --prompt \"提示词\" --wait --json`" + `
+
+有参考图时按顺序重复传 --reference-node，MCP 使用 referenceNodeIds，或用 referenceImages 传图片标识数组。省略引用时只读取目标节点入线和上游文本节点的素材。没有连线时必须显式选图，否则会按纯文本提交。用 --rev 或 expectedRevision 防止过期提交，提交后用 task.id 查询进度。
 4. 模型参数用 ` + "`--options '{\"size\":\"16:9\"}'`" + ` 传入；视频与批量生成前先向用户确认模型、数量与时长。
 
 ## 3. 处理 409 版本冲突
