@@ -40,6 +40,9 @@ func (s *Service) BridgeRunGeneration(device *model.BridgeDevice, canvasID strin
 	if prompt == "" {
 		return nil, kernel.BadAuthRequest("提示词不能为空")
 	}
+	if _, err := bridgeContent(mode, prompt); err != nil {
+		return nil, err
+	}
 
 	// 先确认画布与节点归属，避免创建出任务却无法回写节点。
 	row, err := s.repo.CanvasProjectForUser(device.UserID, canvasID)
@@ -136,14 +139,7 @@ func (s *Service) BridgeRunGeneration(device *model.BridgeDevice, canvasID strin
 		if title == "" {
 			title = map[string]string{"image": "图片生成", "video": "视频生成"}[mode]
 		}
-		pos := computeBridgeNewNodePosition(nodes, "", len(nodes))
-		nodes = append(nodes, map[string]any{
-			"id":       nodeID,
-			"type":     mode,
-			"title":    sanitizeBridgeText(title, 120, "新节点"),
-			"content":  "",
-			"position": pos,
-		})
+		nodes = append(nodes, bridgeNodeTemplate(nodes, nodeID, mode, title, "", prompt))
 		nodeIndex = len(nodes) - 1
 	}
 	node := nodes[nodeIndex]

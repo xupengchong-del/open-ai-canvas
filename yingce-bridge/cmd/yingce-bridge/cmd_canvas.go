@@ -46,7 +46,7 @@ func runCanvasList(ctx context.Context, args []string, opts outputOpts) error {
 	search := fs.String("search", "", "按标题搜索")
 	page := fs.Int("page", 1, "页码")
 	limit := fs.Int("limit", 20, "数量上限")
-	if err := fs.Parse(args); err != nil {
+	if err := parseCommandArgs(fs, args, 0); err != nil {
 		return badArgs("%v", err)
 	}
 	_, client, err := newCloudClient()
@@ -109,7 +109,7 @@ func runCanvasCreate(ctx context.Context, args []string, opts outputOpts) error 
 	title := fs.String("title", "", "画布标题")
 	desc := fs.String("desc", "", "画布描述")
 	use := fs.Bool("use", false, "创建后设为默认画布")
-	if err := fs.Parse(args); err != nil {
+	if err := parseCommandArgs(fs, args, 1); err != nil {
 		return badArgs("%v", err)
 	}
 	t := strings.TrimSpace(*title)
@@ -182,7 +182,7 @@ func runCanvasGet(ctx context.Context, args []string, opts outputOpts) error {
 	summary := fs.Bool("summary", false, "摘要模式（默认）")
 	full := fs.Bool("full", false, "全量模式（导出完整节点与连线）")
 	outFile := fs.String("out", "", "将 JSON 写入指定文件")
-	if err := fs.Parse(args); err != nil {
+	if err := parseCommandArgs(fs, args, 1); err != nil {
 		return badArgs("%v", err)
 	}
 	store, client, err := newCloudClient()
@@ -327,7 +327,7 @@ func runCanvasNodeGet(ctx context.Context, args []string, opts outputOpts) error
 func runCanvasNodeAdd(ctx context.Context, args []string, opts outputOpts) error {
 	fs := flag.NewFlagSet("canvas node add", flag.ContinueOnError)
 	nodeID := fs.String("id", "", "可选：指定节点 ID")
-	nodeType := fs.String("type", "text", "节点类型：text | image | video | audio | note")
+	nodeType := fs.String("type", "", "节点类型：text | image | video | audio | note，默认按媒体类型识别，无媒体时为 text")
 	title := fs.String("title", "", "节点标题")
 	content := fs.String("content", "", "节点文本内容（传 - 从 stdin 读取）")
 	contentFile := fs.String("content-file", "", "从本地文件读取文本内容")
@@ -339,7 +339,7 @@ func runCanvasNodeAdd(ctx context.Context, args []string, opts outputOpts) error
 	xPos := fs.Float64("x", 0, "可选：显式 X 坐标")
 	yPos := fs.Float64("y", 0, "可选：显式 Y 坐标")
 	rev := fs.Int64("rev", 0, "可选：显式 expectedRevision")
-	if err := fs.Parse(args); err != nil {
+	if err := parseCommandArgs(fs, args, 1); err != nil {
 		return badArgs("%v", err)
 	}
 	store, client, err := newCloudClient()
@@ -369,9 +369,11 @@ func runCanvasNodeAdd(ctx context.Context, args []string, opts outputOpts) error
 	}
 
 	op := map[string]any{
-		"type":     "add_node",
-		"nodeType": strings.TrimSpace(*nodeType),
-		"title":    strings.TrimSpace(*title),
+		"type":  "add_node",
+		"title": strings.TrimSpace(*title),
+	}
+	if kind := strings.TrimSpace(*nodeType); kind != "" {
+		op["nodeType"] = kind
 	}
 	if strings.TrimSpace(*nodeID) != "" {
 		op["nodeId"] = strings.TrimSpace(*nodeID)
@@ -426,7 +428,7 @@ func runCanvasNodeUpdate(ctx context.Context, args []string, opts outputOpts) er
 	xPos := fs.Float64("x", 0, "新 X 坐标")
 	yPos := fs.Float64("y", 0, "新 Y 坐标")
 	rev := fs.Int64("rev", 0, "可选：expectedRevision")
-	if err := fs.Parse(args); err != nil {
+	if err := parseCommandArgs(fs, args, 2); err != nil {
 		return badArgs("%v", err)
 	}
 	store, client, err := newCloudClient()
@@ -488,7 +490,7 @@ func runCanvasNodeUpdate(ctx context.Context, args []string, opts outputOpts) er
 func runCanvasNodeDelete(ctx context.Context, args []string, opts outputOpts) error {
 	fs := flag.NewFlagSet("canvas node delete", flag.ContinueOnError)
 	rev := fs.Int64("rev", 0, "可选：expectedRevision")
-	if err := fs.Parse(args); err != nil {
+	if err := parseCommandArgs(fs, args, 2); err != nil {
 		return badArgs("%v", err)
 	}
 	store, client, err := newCloudClient()
@@ -526,7 +528,7 @@ func runCanvasConnect(ctx context.Context, args []string, opts outputOpts) error
 	fromID := fs.String("from", "", "源节点 ID")
 	toID := fs.String("to", "", "目标节点 ID")
 	rev := fs.Int64("rev", 0, "可选：expectedRevision")
-	if err := fs.Parse(args); err != nil {
+	if err := parseCommandArgs(fs, args, 1); err != nil {
 		return badArgs("%v", err)
 	}
 	if strings.TrimSpace(*fromID) == "" || strings.TrimSpace(*toID) == "" {
@@ -570,7 +572,7 @@ func runCanvasBatch(ctx context.Context, args []string, opts outputOpts) error {
 	fs := flag.NewFlagSet("canvas batch", flag.ContinueOnError)
 	filePath := fs.String("file", "", "包含 ops 数组的 JSON 文件路径（传 - 从 stdin 读取）")
 	rev := fs.Int64("rev", 0, "可选：覆盖 expectedRevision")
-	if err := fs.Parse(args); err != nil {
+	if err := parseCommandArgs(fs, args, 1); err != nil {
 		return badArgs("%v", err)
 	}
 	if strings.TrimSpace(*filePath) == "" {
@@ -640,7 +642,7 @@ func runCanvasGenerate(ctx context.Context, args []string, opts outputOpts) erro
 	wait := fs.Bool("wait", false, "等待任务进入终态")
 	interval := fs.Duration("interval", 3*time.Second, "轮询间隔")
 	timeout := fs.Duration("timeout", 10*time.Minute, "等待超时上限")
-	if err := fs.Parse(args); err != nil {
+	if err := parseCommandArgs(fs, args, 1); err != nil {
 		return badArgs("%v", err)
 	}
 	if strings.TrimSpace(*model) == "" {
