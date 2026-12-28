@@ -141,31 +141,12 @@ func ServeStdio(ctx context.Context, store *identity.Store) error {
 
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "yingce_run_generation",
-		Description: "在指定画布上直接触发生成（image 图片 / video 视频）。传 nodeId 时把任务绑定到已有节点；省略 nodeId 时自动新建图片/视频节点并回绑。返回 taskId、nodeId 与画布新 revision；进度用 yingce_get_task 查询。先用 yingce_get_model_schema 看模型支持的参数。",
+		Description: "提交画布生成。nodeId 指同类型输出节点。无连线时按顺序传 referenceNodeIds 或 referenceImages，省略引用时只读取目标入线。先查 yingce_get_model_schema，返回 task.id、nodeId 和 revision，进度用 yingce_get_task 查询。",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args struct {
-		CanvasID string         `json:"canvasId" jsonschema:"画布 ID"`
-		NodeID   string         `json:"nodeId,omitempty" jsonschema:"可选：已有节点 ID；省略则新建节点"`
-		Mode     string         `json:"mode" jsonschema:"生成模式：image 或 video"`
-		Model    string         `json:"model" jsonschema:"模型（模型 key、逻辑模型 ID 或模型名）"`
-		Prompt   string         `json:"prompt" jsonschema:"提示词"`
-		Options  map[string]any `json:"options,omitempty" jsonschema:"可选：模型参数对象，如 size、quality、count、videoSeconds、vquality"`
-		Title    string         `json:"title,omitempty" jsonschema:"可选：自动新建节点时的标题"`
+		CanvasID string `json:"canvasId" jsonschema:"画布 ID"`
+		cloudapi.GenerationRequest
 	}) (*mcp.CallToolResult, any, error) {
-		body := map[string]any{
-			"mode":   strings.TrimSpace(args.Mode),
-			"model":  strings.TrimSpace(args.Model),
-			"prompt": args.Prompt,
-		}
-		if args.NodeID != "" {
-			body["nodeId"] = strings.TrimSpace(args.NodeID)
-		}
-		if len(args.Options) > 0 {
-			body["options"] = args.Options
-		}
-		if args.Title != "" {
-			body["title"] = strings.TrimSpace(args.Title)
-		}
-		raw, err := c.DoRaw(ctx, http.MethodPost, "/canvases/"+url.PathEscape(strings.TrimSpace(args.CanvasID))+"/generate", body)
+		raw, err := c.Generate(ctx, args.CanvasID, args.GenerationRequest)
 		if err != nil {
 			return nil, nil, err
 		}

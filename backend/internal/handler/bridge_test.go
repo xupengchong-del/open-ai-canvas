@@ -204,6 +204,27 @@ func TestBridgeEndToEndHTTPWebSocketAndMCP(t *testing.T) {
 		t.Fatalf("schema route with slash model key fell through to web auth: status=%d env=%#v", resp.StatusCode, schemaEnv)
 	}
 
+	// 合法请求可以进入画布归属检查，拼错的参考字段必须在绑定时被拒绝。
+	for _, tc := range []struct {
+		field  string
+		status int
+	}{
+		{"referenceNodeIds", http.StatusNotFound}, {"referenceNodeId", http.StatusBadRequest},
+	} {
+		body := `{"mode":"video","model":"test","prompt":"test","` + tc.field + `":["a","b","c","d"]}`
+		generate, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/bridge/v1/canvases/missing/generate", strings.NewReader(body))
+		generate.Header.Set("Authorization", "Bearer "+tokEnv.Data.AccessToken)
+		generate.Header.Set("Content-Type", "application/json")
+		res, err := http.DefaultClient.Do(generate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		if res.StatusCode != tc.status {
+			t.Fatalf("generate %s: got %d, want %d", tc.field, res.StatusCode, tc.status)
+		}
+	}
+
 	// 7. Public SKILL.md download endpoint returns real markdown containing the server origin.
 	skillResp, err := http.Get(ts.URL + "/api/bridge/download/skill.md")
 	if err != nil {

@@ -637,6 +637,16 @@ func runCanvasGenerate(ctx context.Context, args []string, opts outputOpts) erro
 	prompt := fs.String("prompt", "", "提示词（也可用 --prompt-file）")
 	promptFile := fs.String("prompt-file", "", "从文件读取提示词（传 - 读 stdin）")
 	nodeID := fs.String("node", "", "可选：绑定到已有节点；省略时自动新建节点")
+	rev := fs.Int64("rev", 0, "画布版本，避免在旧画布上提交")
+	var refs []string
+	fs.Func("reference-node", "按顺序指定参考媒体节点 ID，可重复", func(value string) error {
+		if strings.TrimSpace(value) == "" {
+			return fmt.Errorf("参考节点 ID 不能为空")
+		}
+		refs = append(refs, strings.TrimSpace(value))
+		return nil
+	})
+	images := fs.String("reference-images", "", "参考图标识 JSON 数组，与 --reference-node 二选一")
 	title := fs.String("title", "", "可选：自动新建节点时的标题")
 	optionsJSON := fs.String("options", "", "可选：模型参数 JSON，如 '{\"size\":\"16:9\"}'")
 	wait := fs.Bool("wait", false, "等待任务进入终态")
@@ -676,19 +686,13 @@ func runCanvasGenerate(ctx context.Context, args []string, opts outputOpts) erro
 	if strings.ToLower(strings.TrimSpace(*mode)) != "image" && strings.ToLower(strings.TrimSpace(*mode)) != "video" {
 		return badArgs("--mode 必须是 image 或 video")
 	}
-	body := map[string]any{
-		"mode":    strings.ToLower(strings.TrimSpace(*mode)),
-		"model":   strings.TrimSpace(*model),
-		"prompt":  text,
-		"options": options,
+	req := cloudapi.GenerationRequest{Mode: *mode, Model: *model, Prompt: text, Options: options, NodeID: *nodeID, Title: *title, ExpectedRevision: *rev, ReferenceNodeIDs: refs}
+	if *images != "" {
+		if err := json.Unmarshal([]byte(*images), &req.ReferenceImages); err != nil || len(req.ReferenceImages) == 0 || refs != nil {
+			return badArgs("--reference-images 需要非空 JSON 对象数组，不能和 --reference-node 同时指定")
+		}
 	}
-	if v := strings.TrimSpace(*nodeID); v != "" {
-		body["nodeId"] = v
-	}
-	if v := strings.TrimSpace(*title); v != "" {
-		body["title"] = v
-	}
-	raw, err := client.DoRaw(ctx, http.MethodPost, "/canvases/"+url.PathEscape(canvasID)+"/generate", body)
+	raw, err := client.Generate(ctx, canvasID, req)
 	if err != nil {
 		return err
 	}

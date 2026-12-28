@@ -507,9 +507,9 @@ func RegisterBridgeRoutes(r *gin.RouterGroup, svc *service.Service) {
 			ok(c, item)
 		}))
 		g.POST("/canvases/:id/generate", withBridgeDevice(func(c *gin.Context, dev *model.BridgeDevice) {
-			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10)
 			var req service.BridgeGenerationRequest
-			if err := c.ShouldBindJSON(&req); err != nil {
+			// 引用字段拼错时不能静默提交收费的纯文本任务。
+			if err := decodeStrictJSON(c, &req, 64<<10); err != nil {
 				failBind(c, err)
 				return
 			}

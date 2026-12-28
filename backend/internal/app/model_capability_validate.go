@@ -380,7 +380,10 @@ func (s *Service) ValidateTaskCapability(input map[string]any) error {
 			profile = DefaultModelCapabilityConfigForModel(taskInput.Config.InterfaceType, taskInput.Config.Model)
 		}
 		normalized, normalizeErr := NormalizeModelCapabilityConfigForModel("video", taskInput.Config.InterfaceType, taskInput.Config.Model, profile)
-		if normalizeErr != nil || normalized == nil || normalized.Video == nil {
+		if normalizeErr != nil {
+			return normalizeErr
+		}
+		if normalized == nil || normalized.Video == nil {
 			return BadAuthRequest("当前视频模型能力参数无效")
 		}
 		applyAutoDLVideoScreenSpec(&taskInput, normalized.Video)
@@ -420,7 +423,10 @@ func (s *Service) ValidateTaskCapability(input map[string]any) error {
 		return BadAuthRequest("当前视频模型尚未配置能力参数")
 	}
 	normalized, normalizeErr := NormalizeModelCapabilityConfigForModel("video", string(item.Protocol), firstNonEmpty(item.ProviderModelKey, item.ModelKey), profile)
-	if normalizeErr != nil || normalized == nil || normalized.Video == nil {
+	if normalizeErr != nil {
+		return normalizeErr
+	}
+	if normalized == nil || normalized.Video == nil {
 		return BadAuthRequest("当前视频模型能力参数无效")
 	}
 	applyAutoDLVideoScreenSpec(&taskInput, normalized.Video)
@@ -527,8 +533,17 @@ func validateRegularVideoTask(profile *VideoCapabilityConfig, input canvasGenera
 	if err := validateModelPromptLength("视频", input.Prompt, profile.References.PromptMaxChars); err != nil {
 		return err
 	}
-	if len(input.ReferenceImages) > profile.References.MaxImages || len(input.ReferenceVideos) > profile.References.MaxVideos || len(input.ReferenceAudios) > profile.References.MaxAudios {
-		return newModelCapabilityArgumentError("referenceNodeIds", "item_count", BadAuthRequest("参考素材数量超过当前模型限制"))
+	for _, limit := range []struct {
+		kind, unit string
+		count, max int
+	}{
+		{"图片", "张", len(input.ReferenceImages), profile.References.MaxImages},
+		{"视频", "段", len(input.ReferenceVideos), profile.References.MaxVideos},
+		{"音频", "段", len(input.ReferenceAudios), profile.References.MaxAudios},
+	} {
+		if limit.count > limit.max {
+			return newModelCapabilityArgumentError("referenceNodeIds", "item_count", BadAuthRequest(fmt.Sprintf("参考%s最多支持 %d %s", limit.kind, limit.max, limit.unit)))
+		}
 	}
 	if iface := model.ChannelInterfaceType(input.Config.InterfaceType); model.IsVolcengineArkVideoProtocol(iface) && iface != model.ChannelInterfaceVolcengineArkSeedance25 && len(input.ReferenceAudios) > 0 && len(input.ReferenceImages) == 0 && len(input.ReferenceVideos) == 0 {
 		return newModelCapabilityArgumentError("referenceNodeIds", "invalid_combination", BadAuthRequest("火山方舟全模态参考不支持纯音频或文本+音频，请同时添加参考图片或参考视频"))

@@ -174,7 +174,7 @@ yc skill status
 | `yingce_create_canvas` | 画布 | `title: string, description?: string` | 新建在线画布 |
 | `yingce_get_canvas` | 画布 | `canvasId: string, mode?: 'summary'\|'full', nodeId?: string` | 摘要/全量/单节点精准读取 |
 | `yingce_apply_canvas_ops` | 画布 | `canvasId: string, expectedRevision?: int, ops: Op[]` | 原子批量增删改节点与连线（1~25 项） |
-| `yingce_run_generation` | 画布 | `canvasId: string, mode: 'image'\| 'video', model: string, prompt: string, nodeId?: string, options?: object, title?: string` | 在画布上直接触发图片/视频生成并回绑节点（省略 nodeId 时自动新建节点） |
+| `yingce_run_generation` | 画布 | `canvasId: string, mode: 'image'\| 'video', model: string, prompt: string, nodeId?: string, referenceNodeIds?: string[], referenceImages?: object[], expectedRevision?: number, options?: object, title?: string` | 提交生成并返回 `task.id`、`nodeId` 和 `revision`。参考素材按传入顺序使用 |
 | `yingce_list_dramas` | 短剧 | `status?: string, page?: int, limit?: int` | 列出短剧项目与制作进度 |
 | `yingce_get_drama` | 短剧 | `dramaId: string` | 获取短剧详情与分集状态汇总 |
 | `yingce_get_drama_episode` | 短剧 | `dramaId: string, episodeRef: string` | 读取单集剧本、剧情段与分镜镜头（支持集号如 `'1'`） |
@@ -436,7 +436,10 @@ yc canvas batch --file ./storyboard-ops.json --rev 3 --json
 | `--mode` | `enum` | 默认 `image` | `image` \| `video` |
 | `--model` | `string` | **必填** | 模型（模型 key、逻辑模型 ID 或标签；先 `yc model list` / `yc model schema`） |
 | `--prompt` / `--prompt-file` | `string` / `path` | 二选一 | 提示词（`--prompt-file -` 读 stdin） |
-| `--node` | `string` | 可选 | 绑定到已有节点；省略时自动新建节点 |
+| `--node` | `string` | 可选 | 绑定到同类型输出节点，省略时自动新建。锁定或已有排队、运行中任务的节点不能提交 |
+| `--rev` | `integer` | 可选 | 传入读取时的画布版本。版本冲突时先重新读取画布和任务状态 |
+| `--reference-node` | `string` | 可重复 | 按顺序传入本画布的参考媒体节点 ID。MCP 使用 `referenceNodeIds` 数组 |
+| `--reference-images` | `json` | 可选 | 图片标识对象数组，用 `nodeId`、`id`、`assetId`、`resourceId` 或 `storageKey` 定位。多个标识必须指向同一图片。与上一项二选一 |
 | `--title` | `string` | 可选 | 自动新建节点时的标题 |
 | `--options` | `json` | 可选 | 模型参数 JSON，如 `'{"size":"16:9","count":1}'` |
 | `--wait` | `boolean` | 默认 `false` | 等待任务进入终态（等价 `yc task get <id> --wait`） |
@@ -444,7 +447,12 @@ yc canvas batch --file ./storyboard-ops.json --rev 3 --json
 ```bash
 yc canvas generate --mode image --model gpt-image-2.6-sunburst-4k --prompt "雨夜霓虹街头" --node n_shot1 --wait --json
 yc canvas generate --mode video --model "高效全能系列/seedance-2.6-flash(...)" --title "镜01" --prompt "镜头缓缓推进" --wait --json
+yc canvas generate --mode video --model "$MODEL" --prompt "按四张参考图展示产品" --reference-node "$A" --reference-node "$B" --reference-node "$C" --reference-node "$D" --options '{"videoSeconds":15,"vquality":"720p"}' --json
 ```
+
+把示例中的模型和节点 ID 换成当前画布的实际值。显式引用优先，不会修改已有连线。未指定引用时，桥接按输出节点的入线顺序收集媒体，也会读取上游文本节点的参考图。没有入线或新建节点时不会自动选取画布上的图片。视频生成按实际素材和模型声明选择操作，无素材时请求文生视频。
+
+旧版客户端可将 `referenceNodeIds` 或 `referenceImages` 放在 `--options` / MCP 的 `options` 内。只传一次。提交成功后用 `task.id` 查询进度。网络中断时先检查画布上的任务绑定，避免重复生成。
 
 ---
 
