@@ -374,7 +374,9 @@ func ServeStdio(ctx context.Context, store *identity.Store) error {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args struct {
 		ModelID string `json:"modelId" jsonschema:"模型 ID"`
 	}) (*mcp.CallToolResult, any, error) {
-		raw, err := c.DoRaw(ctx, http.MethodGet, "/models/"+url.PathEscape(strings.TrimSpace(args.ModelID))+"/schema", nil)
+		q := url.Values{}
+		q.Set("model", strings.TrimSpace(args.ModelID))
+		raw, err := c.DoRaw(ctx, http.MethodGet, "/models/schema?"+q.Encode(), nil)
 		if err != nil {
 			return nil, nil, err
 		}

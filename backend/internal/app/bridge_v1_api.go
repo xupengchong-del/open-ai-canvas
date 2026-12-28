@@ -447,7 +447,14 @@ func (s *Service) BridgeListModels(device *model.BridgeDevice, capability, searc
 	}
 	capFilter := strings.ToLower(strings.TrimSpace(capability))
 	kw := strings.ToLower(strings.TrimSpace(search))
-	items := []DramaModelOption{}
+	// 在短剧模型选项之外补通用的 id/name/provider，供 CLI 表格与 Agent 直接引用。
+	type listedModel struct {
+		DramaModelOption
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		Provider string `json:"provider,omitempty"`
+	}
+	items := []listedModel{}
 	for capName, list := range catalog.Options {
 		if capFilter != "" && capName != capFilter {
 			continue
@@ -459,7 +466,12 @@ func (s *Service) BridgeListModels(device *model.BridgeDevice, capability, searc
 					continue
 				}
 			}
-			items = append(items, opt)
+			items = append(items, listedModel{
+				DramaModelOption: opt,
+				ID:               firstNonEmpty(opt.Choice.LogicalModelID, opt.Choice.ModelKey),
+				Name:             firstNonEmpty(opt.Label, opt.Choice.ModelKey),
+				Provider:         opt.Choice.ChannelID,
+			})
 		}
 	}
 	return map[string]any{"models": items, "total": len(items)}, nil

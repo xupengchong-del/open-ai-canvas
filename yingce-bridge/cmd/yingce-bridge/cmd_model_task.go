@@ -91,7 +91,9 @@ func runModelSchema(ctx context.Context, args []string, opts outputOpts) error {
 	if err != nil {
 		return err
 	}
-	raw, err := client.DoRaw(ctx, http.MethodGet, "/models/"+url.PathEscape(strings.TrimSpace(args[0]))+"/schema", nil)
+	q := url.Values{}
+	q.Set("model", strings.TrimSpace(args[0]))
+	raw, err := client.DoRaw(ctx, http.MethodGet, "/models/schema?"+q.Encode(), nil)
 	if err != nil {
 		return err
 	}

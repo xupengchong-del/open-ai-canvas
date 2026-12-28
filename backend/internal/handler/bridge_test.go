@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -184,7 +185,26 @@ func TestBridgeEndToEndHTTPWebSocketAndMCP(t *testing.T) {
 		t.Fatalf("bidirectional mcp canvases failed: status=%d env=%#v", resp.StatusCode, mcpEnv)
 	}
 
-	// 6. Public SKILL.md download endpoint returns real markdown containing the server origin.
+	// 6. 模型 Schema 查询用查询参数承载模型 ID：含斜杠的视频模型 key 不会因 URL 解码拆段而落到 Web 登录路由。
+	schemaURL := ts.URL + "/api/bridge/v1/models/schema?model=" + url.QueryEscape("004系列/sd2.0(fast933/5-15秒720P)")
+	schemaReq, _ := http.NewRequest(http.MethodGet, schemaURL, nil)
+	schemaReq.Header.Set("Authorization", "Bearer "+tokEnv.Data.AccessToken)
+	resp, err = http.DefaultClient.Do(schemaReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schemaEnv struct {
+		Code   int    `json:"code"`
+		Reason string `json:"reason"`
+		Msg    string `json:"msg"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&schemaEnv)
+	_ = resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || strings.Contains(schemaEnv.Msg, "请先登录") {
+		t.Fatalf("schema route with slash model key fell through to web auth: status=%d env=%#v", resp.StatusCode, schemaEnv)
+	}
+
+	// 7. Public SKILL.md download endpoint returns real markdown containing the server origin.
 	skillResp, err := http.Get(ts.URL + "/api/bridge/download/skill.md")
 	if err != nil {
 		t.Fatal(err)
