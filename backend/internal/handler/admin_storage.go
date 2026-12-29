@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 
+	"yingce/backend/internal/model"
 	"yingce/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
@@ -57,12 +58,49 @@ func RegisterAdminStorageRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, gin.H{"stats": stats})
 	})
 
-	r.GET("/admin/resources", func(c *gin.Context) {
-		user, err := currentUser(c, svc)
+	r.GET("/admin/storage/s3-migration/candidates", withUser(svc, func(c *gin.Context, user *model.User) {
+		limit, err := parsePositiveQueryInt(c.Query("limit"), 0)
+		if err != nil {
+			failBind(c, err)
+			return
+		}
+		page, err := svc.AdminS3MigrationCandidates(c.Request.Context(), user, c.Query("cursor"), limit)
 		if err != nil {
 			failService(c, err)
 			return
 		}
+		ok(c, page)
+	}))
+
+	r.POST("/admin/storage/s3-migration/verify", withUser(svc, func(c *gin.Context, user *model.User) {
+		var req service.AdminS3MigrationVerifyRequest
+		if err := decodeStrictJSON(c, &req, 128<<10); err != nil {
+			failBind(c, err)
+			return
+		}
+		page, err := svc.AdminS3MigrationVerify(c.Request.Context(), user, req)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, page)
+	}))
+
+	r.POST("/admin/storage/s3-migration/switch", withUser(svc, func(c *gin.Context, user *model.User) {
+		var req service.AdminS3MigrationSwitchRequest
+		if err := decodeStrictJSON(c, &req, 128<<10); err != nil {
+			failBind(c, err)
+			return
+		}
+		result, err := svc.AdminS3MigrationSwitch(c.Request.Context(), user, req)
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, result)
+	}))
+
+	r.GET("/admin/resources", withUser(svc, func(c *gin.Context, user *model.User) {
 		page, limit, err := parsePaginationQuery(c, 20)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
@@ -81,7 +119,7 @@ func RegisterAdminStorageRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		ok(c, result)
-	})
+	}))
 
 	r.GET("/admin/resources/:id/file", func(c *gin.Context) {
 		user, err := currentUser(c, svc)

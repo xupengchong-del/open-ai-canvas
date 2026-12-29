@@ -547,6 +547,8 @@ var schemaMigrations = []migration{
 		}
 		return tx.AutoMigrate(&model.UploadStorageLock{})
 	}},
+	{version: 132, name: "credit_source_buckets", checksum: "sha256:credit-source-buckets-v132", apply: migrateCreditSourceBuckets},
+	{version: 133, name: "resource_objects_backfill", checksum: "sha256:resource-objects-backfill-v133", apply: migrateResourceObjects},
 	// ---- 本地扩展迁移（独立号段 90001..90008）----
 	// 这一段固定不变：官方迁移号段从 101 继续增长也不会撞到 90000 以上，
 	// 所以以后合并上游不需要再重编号。checksum 保持本机原值，
@@ -565,6 +567,49 @@ var schemaMigrations = []migration{
 	{version: 90006, name: "batch_video_per_image_analysis", checksum: "sha256:batch-video-per-image-analysis-v66", apply: migrateBatchVideoPerImageAnalysis},
 	{version: 90007, name: "generated_asset_titles", checksum: generatedAssetTitlesChecksum, apply: migrateGeneratedAssetTitles},
 	{version: 90008, name: "generated_asset_order", checksum: generatedAssetOrderChecksum, apply: migrateGeneratedAssetOrder},
+}
+
+func migrateCreditSourceBuckets(tx *gorm.DB) error {
+	for _, change := range []struct {
+		entity any
+		fields []string
+	}{
+		{&model.CreditAccount{}, []string{
+			"GiftAvailableMicrocredits", "GiftReservedMicrocredits",
+			"TopupAvailableMicrocredits", "TopupReservedMicrocredits",
+			"LegacyAvailableMicrocredits", "LegacyReservedMicrocredits",
+		}},
+		{&model.BillingOrder{}, []string{
+			"GiftReservedMicrocredits", "TopupReservedMicrocredits", "LegacyReservedMicrocredits",
+		}},
+	} {
+		for _, field := range change.fields {
+			if !tx.Migrator().HasColumn(change.entity, field) {
+				if err := tx.Migrator().AddColumn(change.entity, field); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	// 旧账户余额无法从账本反推真实来源：整体迁入 legacy 池，可用与冻结总额保持不变；
+	// 已经写入分桶的账户不重复覆盖。
+	if err := tx.Model(&model.CreditAccount{}).
+		Where("gift_available_microcredits = 0 AND topup_available_microcredits = 0 AND legacy_available_microcredits = 0 AND gift_reserved_microcredits = 0 AND topup_reserved_microcredits = 0 AND legacy_reserved_microcredits = 0").
+		UpdateColumns(map[string]any{
+			"legacy_available_microcredits": gorm.Expr("available_microcredits"),
+			"legacy_reserved_microcredits":  gorm.Expr("reserved_microcredits"),
+		}).Error; err != nil {
+		return err
+	}
+	// 未结订单仍持有预留：把通用预留整体标为 legacy，后续结算、补扣或退款沿用旧的先扣通用池语义。
+	reservedTotal := "(CASE WHEN reserved_amount_microcredits > 0 THEN reserved_amount_microcredits ELSE amount_microcredits END)"
+	generalReserved := "(" + reservedTotal + " - image_reserved_microcredits - video_reserved_microcredits)"
+	return tx.Model(&model.BillingOrder{}).
+		Where("status IN ?", []model.BillingStatus{model.BillingStatusReserved, model.BillingStatusRunning, model.BillingStatusUncertain}).
+		Where("gift_reserved_microcredits = 0 AND topup_reserved_microcredits = 0 AND legacy_reserved_microcredits = 0").
+		UpdateColumns(map[string]any{
+			"legacy_reserved_microcredits": gorm.Expr("CASE WHEN " + generalReserved + " > 0 THEN " + generalReserved + " ELSE 0 END"),
+		}).Error
 }
 
 func migratePaymentReconciliationBillImport(tx *gorm.DB) error {
@@ -1669,7 +1714,7 @@ func MigrateSchema(db *gorm.DB) error {
 		}
 		// 官方素材相关表来自上游分表迁移体系；本地号段方案未纳入该体系，
 		// 这里幂等补建，确保官方素材/推荐功能的表存在（不写入迁移记录，不改本地号段）。
-		if err := tx.AutoMigrate(&model.OfficialAsset{}, &model.OfficialAssetImport{}, &model.OfficialAssetRecommendation{}, &model.MediaParseLog{}); err != nil {
+		if err := tx.AutoMigrate(&model.OfficialAsset{}, &model.OfficialAssetImport{}, &model.OfficialAssetRecommendation{}, &model.MediaParseLog{}, &model.VoiceProviderBinding{}); err != nil {
 			return fmt.Errorf("初始化官方素材与媒体解析表：%w", err)
 		}
 		if err := normalizeLegacyWorkbenchMigration(tx); err != nil {
