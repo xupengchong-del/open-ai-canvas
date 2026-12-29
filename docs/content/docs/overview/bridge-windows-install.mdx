@@ -1,0 +1,181 @@
+---
+title: Windows 内网安装与 NAS 下载页（yingce-bridge）
+description: yingce-bridge v2.1.0 Windows 安装包在 NAS 下载目录的清单、SHA256、安装/更新步骤、AI 客户端接入与常见问题
+---
+
+# Windows 内网安装与 NAS 下载页（yingce-bridge v2.1.0）
+
+本文档是 Windows 同事安装「影策本地连接」（`yingce-bridge`，短别名 `yc`）的主文档，同步发布到 NAS 下载目录：
+
+- 下载页（浏览器直接打开）：`https://192.168.1.56:3050/downloads/`
+- Markdown 版：`https://192.168.1.56:3050/downloads/README.md`
+- 站点地址：`https://192.168.1.56:3050`（局域网，自签 HTTPS 证书）
+
+> NAS 下载目录对应服务器上的 `/volume1/docker/open-ai-canvas-data/ops/downloads/`，由 TLS 容器的 nginx 以只读方式挂载到 `/downloads/`；部署不会覆盖该目录。
+
+---
+
+## 一、文件清单
+
+| 文件 | 下载地址 | 大小 | SHA256 |
+| --- | --- | --- | --- |
+| 自签证书 | `yingce-nas.crt` | 1.1 KB | 由服务器实时提供（指向 `ops/certs/server.crt`） |
+| 桥接安装脚本 | `bridge/v2.1.0/install.ps1` | 2.6 KB | `e7f11eebe83154e13c180e98f687930b933a9b6ab5e095b2db0e42f652082940` |
+| 桥接客户端（Windows 64 位） | `bridge/v2.1.0/yingce-bridge_2.1.0_windows_amd64.exe` | 13.9 MB | `4413a4c9d303bacc08b70f6d3b5c2ef5f0f49e6cc27a436b90b60b5462924272` |
+| 桥接校验和 | `bridge/v2.1.0/SHA256SUMS` | 182 B | — |
+| Go 安装包（可选） | `go/go1.27.3.windows-amd64.msi` | 66.1 MB | `89ec8325f667c674fe1b94a5a88e26932aa12323589881927ff54da99d4b7faa` |
+| Go 校验和 | `go/SHA256SUMS` | 93 B | — |
+| 安装说明 | `README.md` / `index.html` | — | 与本文档同源 |
+
+说明：
+
+- `yingce-bridge` 提供命令行（`yingce-bridge` / `yc`）与 stdio MCP 服务（`yingce-bridge mcp`），让 WorkBuddy、豆包、Claude Code、Codex、Cursor 等本地 AI 客户端操作影策账号与画布。
+- `go/go1.27.3.windows-amd64.msi` 仅在需要从源码编译 `yingce-bridge` 时使用，正常安装不需要装 Go。
+- 所有文件都可以用 PowerShell 的 `curl.exe` 直接下载，不需要先登录。
+
+---
+
+## 二、安装前准备
+
+1. 有一个影策账号（没有账号找管理员开）。
+2. 用浏览器打开 `https://192.168.1.56:3050` 并登录自己的账号（绑定设备时授权页需要确认）。
+3. 系统为 Windows 10/11（自带 `curl.exe` 和 PowerShell）。
+
+---
+
+## 三、手动安装（PowerShell）
+
+### 第 1 步：信任 NAS 自签证书
+
+```powershell
+$crt = "$env:TEMP\yingce-nas.crt"
+curl.exe -k -fsSL -o $crt https://192.168.1.56:3050/downloads/yingce-nas.crt
+Import-Certificate -FilePath $crt -CertStoreLocation Cert:\CurrentUser\Root
+```
+
+### 第 2 步：安装或更新桥接客户端
+
+```powershell
+curl.exe -fsSL -o "$env:TEMP\install-bridge.ps1" https://192.168.1.56:3050/downloads/bridge/v2.1.0/install.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:TEMP\install-bridge.ps1"
+```
+
+脚本会从同目录下载 `yingce-bridge_2.1.0_windows_amd64.exe`，按 `SHA256SUMS` 校验后安装到 `%LOCALAPPDATA%\YingceBridge\bin`，生成 `yingce-bridge.exe` 与 `yc.cmd`，并把安装目录写入当前用户的 PATH。
+
+已经装过旧版时，重跑同一条命令即可覆盖更新，无需重新绑定账号。如果提示文件被占用无法覆盖，先结束正在运行的 `yingce-bridge` 进程或重启 AI 客户端再重跑。
+
+### 第 3 步：绑定账号
+
+```powershell
+& "$env:LOCALAPPDATA\YingceBridge\bin\yingce-bridge.exe" login --server https://192.168.1.56:3050 --name "$env:COMPUTERNAME"
+```
+
+浏览器会弹出影策授权页，核对配对码后点确认。成功后自检：
+
+```powershell
+yingce-bridge --version
+yingce-bridge account whoami
+yingce-bridge account balance
+```
+
+如果提示找不到 `yingce-bridge`，新开一个 PowerShell 窗口再试。
+
+### 第 4 步：接入 AI 客户端（MCP）
+
+把 `yingce-bridge mcp` 配置成名为 `yingce` 的本地 MCP 服务。常见客户端可直接用 CLI 写入：
+
+```powershell
+yingce-bridge mcp-config --install workbuddy
+yingce-bridge skill install --target workbuddy --server https://192.168.1.56:3050
+```
+
+`mcp-config --install` 支持 `claude`、`codex`、`cursor`、`antigravity`、`workbuddy`，按实际使用的客户端替换即可。
+
+豆包目前只接收技能包（不写本地 stdio MCP 配置）：
+
+```powershell
+yingce-bridge skill install --target doubao --server https://192.168.1.56:3050
+```
+
+手动配置 `~/.workbuddy/mcp.json` 时，服务内容为：
+
+```json
+{
+  "mcpServers": {
+    "yingce": {
+      "command": "C:\\Users\\你的用户名\\AppData\\Local\\YingceBridge\\bin\\yingce-bridge.exe",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+配置写好后，到客户端里确认「信任」或启用该 MCP 服务，必要时新开一个会话。
+
+技能包也可以从服务器直接拉取：`https://192.168.1.56:3050/api/bridge/download/skill-bundle.json`。
+
+### 第 5 步：验证能力
+
+```powershell
+# 列出当前账号可用模型（应包含 image、video）
+yingce-bridge model list --json
+
+# 查看视频模型参数（含斜杠的模型 key 也能查询）
+yingce-bridge model schema "004系列/minimax-h3 768p"
+
+# 查看画布（写前先读 revision）
+yingce-bridge canvas list --json
+yingce-bridge canvas get <canvasId> --summary --json
+
+# 在画布上直接生成（会消耗积分，视频/批量前先确认模型、数量和时长）
+yingce-bridge canvas generate --mode image --model gpt-image-2.6-sunburst-4k --prompt "雨夜霓虹街头" --node <nodeId> --wait --json
+```
+
+连线、节点更新等画布操作的完整 CLI 与 MCP 参数见 [本地连接与 CLI / Agent 接入](bridge-cli.mdx)。
+
+---
+
+## 四、把这段发给 AI Agent，让它自动完成
+
+```text
+请在这台 Windows 电脑上帮我安装「影策本地连接」（yingce-bridge v2.1.0），绑定我的影策账号，并尽量在你当前所在的 AI 客户端里配好可用的本地 MCP 工具。
+
+服务器地址：https://192.168.1.56:3050（局域网，自签 HTTPS 证书）
+安装包入口：https://192.168.1.56:3050/downloads/
+开工前请确认：我已经在浏览器打开上面的地址并登录了自己的影策账号（没有账号就提醒我先找管理员开）。
+
+具体怎么安装按当前系统和客户端自行判断：
+1. 先下载并信任 NAS 的自签证书（downloads/yingce-nas.crt；Windows 自带 curl.exe 可先加 -k 下载，再导入当前用户的受信任根证书）。信任后浏览器和命令行访问该地址才不报证书错误。
+2. 安装桥接客户端：下载 downloads/bridge/v2.1.0/install.ps1 并运行（脚本会从同目录下载 yingce-bridge_2.1.0_windows_amd64.exe、按同目录 SHA256SUMS 校验并把安装目录加入 PATH）。脚本或网络不通时，从 downloads/bridge/v2.1.0/ 找原始 exe 自行安装并校验；需要从源码编译时再用 downloads/go/go1.27.3.windows-amd64.msi 安装 Go。如果这台电脑以前装过旧版，同样重跑一遍覆盖更新。
+3. 绑定账号：运行 yingce-bridge login --server https://192.168.1.56:3050 --name "<这台电脑的名字>"，它会拉起浏览器授权页，我核对配对码后点确认。成功后用 account whoami 和 account balance 自检，把账号名、设备名、余额告诉我。
+4. 接入你当前所在的客户端：按它的规范把 `yingce-bridge mcp` 配成名为 yingce 的本地 MCP 服务，配置放哪、什么格式、如何生效由你判断；如果它不支持本地 MCP，就把 CLI 装好并告诉我怎么调用。之后按客户端要求提醒我确认信任、启用或重启会话。
+5. 如果客户端支持技能或规则目录：把 https://192.168.1.56:3050/api/bridge/download/skill-bundle.json 里的文件按各自 path 放进去；不支持就跳过，不影响 CLI 使用。
+6. 完成后自检一次，确认能通过 MCP 或 CLI 查到我的影策账号和余额；遇到需要我确认或授权的地方停下来告诉我。
+
+现在可以直接在画布里生图和生视频：
+- 先用模型列表和模型参数 Schema 查清楚当前可用的模型及其参数，不要凭印象猜模型名或参数。
+- 在画布上生成用画布生成命令（MCP 工具名是 yingce_run_generation），可以绑定同类型输出节点，也可以自动新建图片/视频节点。按顺序重复传 --reference-node，MCP 使用 referenceNodeIds。无连线时须显式选图，否则按纯文本提交。提交后轮询任务直到完成，把结果（图片/视频或任务状态）告诉我。
+- 生成会消耗积分：每次生成前先看余额；视频生成、批量生成或数量/时长较大的请求，先跟我确认模型、数量和时长再提交，不要重复提交同一个任务。
+- 修改画布内容仍要带版本号，遇到版本冲突重新读取合并后再改。
+```
+
+---
+
+## 五、常见问题
+
+- **访问 `https://192.168.1.56:3050` 提示证书不受信任 / 浏览器告警 / 命令行报 x509 错误**：先完成第三节第 1 步信任证书，再重启浏览器或客户端；证书是 NAS 自签的，局域网使用属正常现象。
+- **覆盖安装失败（文件被占用）**：关闭正在使用桥接的 AI 客户端，或结束 `yingce-bridge.exe` 进程后重跑安装脚本。
+- **提示找不到 `yingce-bridge` 命令**：安装脚本会把 `%LOCALAPPDATA%\YingceBridge\bin` 写入用户 PATH，需要新开终端或新开会话；也可直接使用完整路径。
+- **查询含斜杠的视频模型 Schema 报「请先登录」**：本机桥接程序还是旧版，重跑第 2 步更新到 2026-12-28 版本。
+- **桥接连的线一会儿就消失**：旧版客户端写入的连线字段不标准（`from`/`to`），重跑第 2 步更新；新版本写入标准 `fromNodeId`/`toNodeId`，会被画布正常保留。
+- **文件校验**：PowerShell 执行 `Get-FileHash -Algorithm SHA256 <文件路径>`，与上表或同目录 `SHA256SUMS` 对照。
+- **Go 安装包需要装吗**：正常使用不需要，只有要改源码、自己编译 `yingce-bridge` 时才需要，运行 `msiexec /i go1.27.3.windows-amd64.msi` 安装。
+
+---
+
+## 六、版本记录
+
+- 2026-12-28 视频生成修复版仍为 `2.1.0`，请用上表的 SHA256 核对。支持有序指定参考图和版本检查。旧客户端可以从 `options.referenceNodeIds` 传入参考节点 ID 数组。
+
+- 2026-12-28 `yingce-bridge` v2.1.0：修复含 `/` 的视频模型 Schema 查询（`/api/bridge/v1/models/schema?model=`）；画布连线写标准 `fromNodeId`/`toNodeId` 并清理删除节点的关联连线；修复节点更新（`patch`）与坐标（`position`）字段；支持画布直接生成（`canvas generate` / MCP `yingce_run_generation`）。
+- 2026-12-26 `yingce-bridge` v2.1.0：首次上架，支持 19 个 stdio MCP 工具、账号绑定与画布/短剧/资源/模型/任务接口。

@@ -217,6 +217,13 @@ server {
         default_type application/x-x509-ca-cert;
     }
 
+    # 说明文档用浏览器直接查看，而不是当成附件下载。
+    location = /downloads/README.md {
+        alias /usr/share/nginx/html/downloads/README.md;
+        default_type text/markdown;
+        charset utf-8;
+    }
+
     # 本地安装包静态下载（yingce-bridge、Go 等），目录在 ops/downloads。
     location /downloads/ {
         alias /usr/share/nginx/html/downloads/;

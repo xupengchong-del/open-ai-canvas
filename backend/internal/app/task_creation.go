@@ -104,6 +104,9 @@ func (s *Service) createTaskWithPersistence(userID string, req CreateTaskRequest
 	var routed *RoutedModel
 	logicalModelID := strings.TrimSpace(req.LogicalModelID)
 	workflowProviderTask := taskInputUsesWorkflowProvider(normalizedInput)
+	if err := normalizeVoiceSelection(normalizedInput, workflowProviderTask); err != nil {
+		return nil, err
+	}
 	frontendEnabled := false
 	if workflowProviderTask {
 		config, _ := normalizedInput["config"].(map[string]any)
@@ -121,6 +124,9 @@ func (s *Service) createTaskWithPersistence(userID string, req CreateTaskRequest
 	if !workflowProviderTask {
 		routed, normalizedInput, err = s.resolveTaskModelSelection(userID, normalizedInput, logicalModelID, taskType, req.Operation, frontendEnabled)
 		if err != nil {
+			return nil, err
+		}
+		if err := s.validateVoiceSelection(userID, normalizedInput); err != nil {
 			return nil, err
 		}
 	}

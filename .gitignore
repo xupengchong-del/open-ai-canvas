@@ -51,6 +51,7 @@ docs/content/docs/overview/*
 !docs/content/docs/overview/ecommerce-platform-rules.mdx
 !docs/content/docs/overview/inspiration-content.mdx
 !docs/content/docs/overview/bridge-cli.mdx
+!docs/content/docs/overview/bridge-windows-install.mdx
 # Screenshots in the channel configuration guide use isolated sample data.
 !docs/public/
 docs/public/*

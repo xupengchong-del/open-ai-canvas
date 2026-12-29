@@ -254,6 +254,7 @@ docker compose -f docker-compose.local.yml up -d --build
 - [快速开始](docs/content/docs/overview/quick-start.mdx)
 - [功能清单](docs/content/docs/overview/features.mdx)
 - [代码功能地图](docs/content/docs/backend/code-map.mdx)
+- [本地连接与 CLI / Agent 接入](docs/content/docs/overview/bridge-cli.mdx) · [Windows 内网安装与 NAS 下载页](docs/content/docs/overview/bridge-windows-install.mdx)
 - [本地开发](docs/content/docs/backend/local-development.mdx)
 - [数据库结构](docs/content/docs/backend/backend-database.mdx)
 - [画布操作手册](docs/content/docs/canvas/canvas-node-manual.mdx)
