@@ -36658,28 +36658,6 @@ html:not(.dark) .canvas-generation-settings-trigger.ant-btn[aria-expanded="true"
         background-image: linear-gradient(to bottom, color-mix(in srgb, var(--cn-frame-fill) 90%, transparent), var(--cn-frame-fill));
     }
 
-.canvas-connection-create-description {
-    display: grid;
-    grid-template-rows: 0fr;
-    opacity: 0;
-    pointer-events: none;
-    transition: grid-template-rows var(--motion-dur-base-calc) var(--motion-ease-out), opacity var(--motion-dur-base-calc) var(--motion-ease-out);
-}
-
-.canvas-connection-create-option[data-expanded="true"] .canvas-connection-create-description {
-    grid-template-rows: 1fr;
-    opacity: 1;
-}
-
-.canvas-connection-create-option[data-motion="reduced"] .canvas-connection-create-description,
-.no-motion .canvas-connection-create-description {
-    transition: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .canvas-connection-create-description { transition: none; }
-}
-
 /* 拖动跨过沙箱 iframe 时仍由父画布接收事件；结束后恢复正文滚动与交互。 */
 [data-canvas-node-dragging="true"] .node-element iframe {
     pointer-events: none;

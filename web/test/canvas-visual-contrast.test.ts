@@ -77,7 +77,7 @@ describe("canvas visual contrast", () => {
         expect(shell).not.toContain("data-preserve-media-size");
     });
 
-    test("图片操作行出现更高的替换按钮时，已上传标签仍贴在行首上沿", () => {
+    test("图片操作行出现更高的替换按钮时，服务器存储标签仍贴在行首上沿", () => {
         const dom = new Window();
         try {
             const { document } = dom;
@@ -89,7 +89,7 @@ describe("canvas visual contrast", () => {
                 const row = document.querySelector(".canvas-node-badges")!;
                 expect(Boolean(row.querySelector('[aria-label="替换图片"]'))).toBe(selected);
                 const badge = row.querySelector(".canvas-image-uploaded")!;
-                expect(badge.textContent).toBe("已上传");
+                expect(badge.textContent).toBe("服务器");
                 const computed = dom.getComputedStyle(badge);
                 expect(computed.alignSelf).toBe("flex-start");
                 expect(computed.marginRight).toBe("auto");

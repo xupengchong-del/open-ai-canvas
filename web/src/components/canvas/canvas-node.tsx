@@ -664,7 +664,7 @@ function ResourceStorageBadge({ storageKey, active, theme, subtle }: { storageKe
     const background = active && location !== "local" ? theme.accent.primary : "var(--canvas-node-media-label-bg)";
     return (
         <span
-            className={`pointer-events-auto inline-flex h-5 shrink-0 items-center gap-1 rounded-md px-1.5 text-[length:var(--node-badge-fs)] font-medium leading-none ${subtle && location === "oss" ? "canvas-image-uploaded" : ""}`}
+            className={`pointer-events-auto inline-flex h-5 shrink-0 items-center gap-1 rounded-md px-1.5 text-[length:var(--node-badge-fs)] font-medium leading-none ${subtle && (location === "oss" || location === "server") ? "canvas-image-uploaded" : ""}`}
             style={{ background, color: active && location !== "local" ? theme.accent.onPrimary : "var(--canvas-node-media-label-ink)" }}
             title={resourceStorageTitle(storageKey)}
         >

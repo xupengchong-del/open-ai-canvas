@@ -51,22 +51,41 @@ func TestRehearseUpgradeFromNASSchemaMigrations(t *testing.T) {
 		}
 	}
 
+	// 快照可能已执行官方迁移。归一化只能搬迁本机扩展，必须保留官方版本和校验值。
+	var official []schemaMigration
+	if err := db.Where("name NOT IN ?", localExtensionMigrationNames).Find(&official).Error; err != nil {
+		t.Fatal(err)
+	}
 	if err := normalizeLocalExtensionMigrations(db); err != nil {
 		t.Fatalf("归一化失败：%v", err)
 	}
-	// 归一化后：官方 v61-v92 应无记录（待执行），本机 v93-v100 应在
-	var oldCount int64
-	db.Model(&schemaMigration{}).Where("version BETWEEN 61 AND 92").Count(&oldCount)
-	if oldCount != 0 {
-		t.Fatalf("归一化后 v61-v92 仍有 %d 条记录", oldCount)
+	for _, before := range official {
+		var after schemaMigration
+		if err := db.First(&after, "version = ?", before.Version).Error; err != nil {
+			t.Fatal(err)
+		}
+		if after.Name != before.Name || after.Checksum != before.Checksum {
+			t.Fatalf("官方迁移 v%d 被改写", before.Version)
+		}
 	}
-	var newCount int64
-	db.Model(&schemaMigration{}).Where("version BETWEEN ? AND ?", localExtensionMigrationBase+1, localExtensionMigrationBase+localExtensionMigrationCount).Count(&newCount)
-	if newCount != 8 {
-		t.Fatalf("归一化后 v93-v100 有 %d 条记录，期望 8", newCount)
+	var extensions int64
+	if err := db.Model(&schemaMigration{}).Where("name IN ?", localExtensionMigrationNames).Count(&extensions).Error; err != nil {
+		t.Fatal(err)
+	}
+	if extensions != localExtensionMigrationCount {
+		t.Fatalf("本机扩展迁移有 %d 条记录，期望 %d", extensions, localExtensionMigrationCount)
+	}
+	for offset, name := range localExtensionMigrationNames {
+		version := localExtensionMigrationBase + 1 + int64(offset)
+		var row schemaMigration
+		if err := db.First(&row, "version = ?", version).Error; err != nil {
+			t.Fatal(err)
+		}
+		if row.Name != name {
+			t.Fatalf("v%d 名称 = %s，期望 %s", version, row.Name, name)
+		}
 	}
 
-	// 完整迁移：会执行官方 v61-v92（AutoMigrate/带守卫 AddColumn），本机 v93-v100 校验后跳过
 	if err := MigrateSchema(db); err != nil {
 		t.Fatalf("完整迁移失败：%v", err)
 	}
@@ -76,16 +95,6 @@ func TestRehearseUpgradeFromNASSchemaMigrations(t *testing.T) {
 	}
 	if !status.Ready || status.Current != CurrentSchemaVersion {
 		t.Fatalf("迁移后状态异常：%#v", status)
-	}
-	// v93-v100 的 name/checksum 必须与代码定义一致（否则这里会报校验错误）
-	for offset, name := range localExtensionMigrationNames {
-		var row schemaMigration
-		if err := db.First(&row, "version = ?", localExtensionMigrationBase+1+int64(offset)).Error; err != nil {
-			t.Fatal(err)
-		}
-		if row.Name != name {
-			t.Fatalf("v%d 名称 = %s，期望 %s", 93+offset, row.Name, name)
-		}
 	}
 }
 
