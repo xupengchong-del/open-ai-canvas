@@ -30686,13 +30686,6 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap {
         position: relative;
         z-index: var(--z-toolbar);
         height: var(--workspace-topbar-height, 56px);
-        border: 0;
-        border-bottom: 1px solid var(--workspace-border);
-        border-radius: 0;
-        background: color-mix(in srgb, var(--workspace-content) 94%, transparent);
-        box-shadow: none;
-        backdrop-filter: none;
-        -webkit-backdrop-filter: none;
     }
 
     .app-workspace-topbar.has-extension {
@@ -44076,8 +44069,6 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap { box-shadow: 0 
     justify-content: flex-end;
     gap: 12px;
     padding: 0 20px;
-    border-bottom: 1px solid rgba(0, 0, 0, .055);
-    background: #ffffff;
 }
 
 .app-user-workspace .app-workspace-topbar-breadcrumb {
@@ -45085,7 +45076,6 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap { box-shadow: 0 
 .dark .app-user-workspace .app-workspace-sidebar-collapse-button svg {
     color: currentColor !important;
 }
-.dark .app-user-workspace .app-workspace-topbar { border-bottom-color: rgba(255, 255, 255, .08); }
 .dark .app-user-workspace .creation-empty-workspace > .creation-mode-capsule { background: #232326; border-color: rgba(255,255,255,.08); }
 .dark .app-user-workspace .creation-empty-workspace > .creation-mode-capsule .creation-chat-control[aria-selected="true"] { background: #303034; color: #ffffff; }
 
@@ -46641,8 +46631,6 @@ html:not(.dark) .creation-home .creation-user-message-copy-wrap { box-shadow: 0 
     height: var(--workspace-reference-topbar) !important;
     overflow: visible;
     padding-inline: 20px !important;
-    border-bottom: 0 !important;
-    background: color-mix(in srgb, var(--user-page-bg) 92%, transparent) !important;
     color: var(--user-ink) !important;
 }
 .app-user-workspace .app-workspace-topbar-breadcrumb { color: var(--user-ink-muted) !important; }
