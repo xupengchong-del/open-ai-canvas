@@ -3,6 +3,7 @@ package repository
 import (
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -44,25 +45,26 @@ func TestResourceReferenceSnapshotChunksTasksAndLogsAcrossResourceBatches(t *tes
 		t.Fatal(err)
 	}
 
-	foundTasks, err := New(db).referenceTasks("user-1", resourceIDs)
+	snapshot, err := New(db).ResourceReferenceSnapshot("user-1", "", resourceIDs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	taskIDs := make([]string, 0, len(foundTasks))
-	for _, task := range foundTasks {
-		taskIDs = append(taskIDs, task.ID)
+	var taskIDs, logIDs []string
+	for _, ref := range snapshot.Direct {
+		if ref.Kind == "任务" {
+			taskIDs = append(taskIDs, ref.ID+"/"+ref.ResourceID)
+		}
 	}
-	if strings.Join(taskIDs, ",") != "task-cross,task-first,task-second" {
-		t.Fatalf("chunked tasks = %v, want three matching tasks once each", taskIDs)
+	sort.Strings(taskIDs)
+	if strings.Join(taskIDs, ",") != "task-cross/resource-050,task-cross/resource-240,task-first/resource-001,task-second/resource-150" {
+		t.Fatalf("unexpected task references: %v", taskIDs)
 	}
-	foundLogs, err := New(db).referenceTaskLogs("user-1", resourceIDs)
-	if err != nil {
-		t.Fatal(err)
+	for _, doc := range snapshot.Documents {
+		if doc.Kind == "任务日志" {
+			logIDs = append(logIDs, doc.ID)
+		}
 	}
-	logIDs := make([]string, 0, len(foundLogs))
-	for _, log := range foundLogs {
-		logIDs = append(logIDs, log.ID)
-	}
+	sort.Strings(logIDs)
 	if strings.Join(logIDs, ",") != "log-first,log-third" {
 		t.Fatalf("chunked logs = %v, want two matching logs once each", logIDs)
 	}

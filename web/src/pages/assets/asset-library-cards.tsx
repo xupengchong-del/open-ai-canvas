@@ -12,12 +12,13 @@ import { AudioPreviewBar, CharacterAssetCover } from "@/components/assets/asset-
 import { assetExportCount } from "@/lib/asset-export-count";
 import { resourceStorageLabel, resourceStorageLocation, resourceStorageTitle } from "@/lib/canvas/resource-storage-status";
 import { cn } from "@/lib/utils";
+import { RelativeTime } from "@/components/ui/product/relative-time";
 import { useAudioSampleRate } from "@/hooks/use-audio-sample-rate";
 import { translate } from "@/i18n";
 import { arkCertificationBadgeKey, arkCertificationExpired, type ArkLibraryProgress } from "@/lib/ark-assets";
 import { assetCategoryLabel } from "@/lib/asset-category";
 import { type LibraryAsset, assetKindIcons } from "./asset-library-format";
-import { assetKindLabel, assetProjectLabel, assetSummary, assetSummaryDetail, formatAssetClock, formatAssetTime } from "./asset-library-format";
+import { assetKindLabel, assetProjectLabel, assetSummary, assetSummaryDetail, formatAssetClock } from "./asset-library-format";
 
 export function formatExpirationHint(updatedAt: string, retentionDays: number) {
     if (!retentionDays || retentionDays <= 0) return "永久保留";
@@ -82,7 +83,8 @@ export function AssetCard({
     /** 本次页面会话内刚导出过：取消选中后仍用绿框提示，避免重复导出。 */
     justExported?: boolean;
 }) {
-    const summary = assetSummary(asset);
+    const source = asset.source || "未标注来源";
+    const project = assetProjectLabel(asset);
     const menuItems: MenuProps["items"] = isTrash
         ? [{ key: "restore", icon: <RotateCcw className="size-3.5" />, label: "还原到素材库", onClick: onRestore }, { type: "divider" as const }, { key: "delete", danger: true, icon: <Trash2 className="size-3.5" />, label: "彻底删除", onClick: onDelete }]
         : [
@@ -106,33 +108,40 @@ export function AssetCard({
         onOpen();
     };
     return (
-        <AssetLibraryCard selected={selected} className={justExported ? "is-just-exported" : undefined}>
-            <AssetCover asset={asset} selected={selected} isTrash={isTrash} justExported={justExported} onSelect={onSelect} onOpen={handleCardClick} menuItems={menuItems} arkProgress={arkProgress} />
-            <button type="button" className="asset-collection-body block w-full px-2 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--workspace-accent)]" onClick={handleCardClick}>
-                <div className="flex min-w-0 items-center justify-between gap-2">
-                    <h2 className="truncate text-[var(--fs-body)] font-semibold text-foreground" title={asset.title}>
+        <AssetLibraryCard selected={selected} className={cn(selectionMode && "is-selecting", justExported && "is-just-exported")}>
+            <AssetCover asset={asset} selected={selected} selectionMode={selectionMode} isTrash={isTrash} onSelect={onSelect} onOpen={handleCardClick} menuItems={menuItems} arkProgress={arkProgress} />
+            <div className="asset-card-details">
+                <button type="button" className="asset-collection-body" aria-pressed={selectionMode ? selected : undefined} onClick={handleCardClick}>
+                    <h2 className="truncate font-semibold" title={asset.title}>
                         {asset.title}
                     </h2>
-                    <span className="asset-collection-date shrink-0 tabular-nums">{formatAssetTime(asset.updatedAt)}</span>
-                </div>
-                {isTrash ? (
-                    <div className="mt-1 flex items-center gap-1 text-[var(--fs-tiny)] font-medium text-amber-600 dark:text-amber-400" title={formatExpirationDate(asset.updatedAt, retentionDays)}>
-                        <AlertTriangle className="size-3 shrink-0" />
-                        <span>{formatExpirationHint(asset.updatedAt, retentionDays)}</span>
+                    <div className="asset-card-spec">
+                        {isTrash ? (
+                            <div className="flex min-w-0 items-center gap-1 text-[var(--fs-tiny)] font-medium text-[var(--status-warning)]" title={formatExpirationDate(asset.updatedAt, retentionDays)}>
+                                <AlertTriangle className="size-3 shrink-0" />
+                                <span className="truncate">{formatExpirationHint(asset.updatedAt, retentionDays)}</span>
+                            </div>
+                        ) : asset.kind === "audio" ? (
+                            <AudioAssetSummary asset={asset} />
+                        ) : (
+                            <div className="asset-collection-summary truncate tabular-nums" title={assetSummaryDetail(asset)}>
+                                {assetSummary(asset)}
+                            </div>
+                        )}
+                        <RelativeTime className="asset-collection-date truncate" value={asset.updatedAt} />
                     </div>
-                ) : asset.kind === "audio" ? (
-                    <AudioAssetSummary asset={asset} />
-                ) : (
-                    <div className="asset-collection-summary mt-1 truncate tabular-nums" title={assetSummaryDetail(asset)}>
-                        {summary}
+                    <div className="asset-collection-source flex min-w-0 items-center gap-1" title={`${source} · ${project}`}>
+                        <span className="truncate">{source}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="truncate">{project}</span>
                     </div>
-                )}
-                <div className="asset-collection-source mt-1 flex min-w-0 items-center gap-2">
-                    <span className="truncate">{asset.source || "未标注来源"}</span>
-                    <span aria-hidden="true">·</span>
-                    <span className="truncate">{assetProjectLabel(asset)}</span>
-                </div>
-            </button>
+                </button>
+                {!isTrash && onRename ? (
+                    <button type="button" className="product-icon-button asset-card-rename" aria-label={`修改素材名称：${asset.title}`} title="修改名称" onClick={onRename}>
+                        <PencilLine className="size-3.5" />
+                    </button>
+                ) : null}
+            </div>
         </AssetLibraryCard>
     );
 }
@@ -143,8 +152,8 @@ export function isKnownAssetKind(kind: unknown): kind is AssetKind {
 
 export function AssetCover({
     asset,
-    justExported = false,
     selected,
+    selectionMode = false,
     isTrash = false,
     onSelect,
     onOpen,
@@ -153,13 +162,13 @@ export function AssetCover({
 }: {
     asset: LibraryAsset;
     selected: boolean;
+    selectionMode?: boolean;
     isTrash?: boolean;
     onSelect: (selected: boolean, range?: boolean) => void;
     onOpen: (event: MouseEvent<HTMLButtonElement>) => void;
     menuItems: MenuProps["items"];
     arkProgress?: ArkLibraryProgress;
     /** 本次会话内刚导出过，用于卡片绿框提示。 */
-    justExported?: boolean;
 }) {
     const kind = isKnownAssetKind(asset.kind) ? asset.kind : undefined;
     const KindIcon = kind ? assetKindIcons[kind] : FileText;
@@ -176,7 +185,7 @@ export function AssetCover({
     const visualMedia = asset.kind === "image" || asset.kind === "video";
     return (
         <AssetLibraryCardMedia className={isLight ? "assets-cover is-light" : "assets-cover"}>
-            <button type="button" className="assets-cover-link" onClick={onOpen} aria-label={`查看素材：${asset.title}`}>
+            <button type="button" className="assets-cover-link" onClick={onOpen} aria-pressed={selectionMode ? selected : undefined} aria-label={`${selectionMode ? "选择" : "查看"}素材：${asset.title}`}>
                 {asset.kind === "audio" ? (
                     <AudioWaveCover asset={asset} />
                 ) : asset.kind === "entity" && (asset.category === "environment" || asset.category === "prop") ? (
@@ -247,7 +256,7 @@ export function AssetCover({
                 aria-label={`选择 ${asset.title}`}
             />
             <Dropdown trigger={["click"]} menu={{ items: menuItems }}>
-                <button type="button" className="assets-cover-more" aria-label="更多素材操作" title="更多操作">
+                <button type="button" className="assets-cover-more" aria-label={`${translate("library.assets.page.moreActions")}：${asset.title}`} title="更多操作">
                     <MoreHorizontal className="size-4" />
                 </button>
             </Dropdown>
@@ -283,7 +292,7 @@ function AudioAssetSummary({ asset }: { asset: LibraryAsset & { kind: "audio" } 
     const sampleRate = useAudioSampleRate(asset.data.storageKey, asset.data.url);
     const summary = assetSummary(asset, sampleRate);
     return (
-        <div className="asset-collection-summary mt-1 truncate tabular-nums" title={assetSummaryDetail(asset, sampleRate)}>
+        <div className="asset-collection-summary truncate tabular-nums" title={assetSummaryDetail(asset, sampleRate)}>
             {summary}
         </div>
     );

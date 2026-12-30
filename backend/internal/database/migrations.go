@@ -16,7 +16,7 @@ import (
 )
 
 // 本机扩展迁移使用独立高位号段，永远不与官方迁移号段冲突。
-// 官方 v1..vN 无论增长到多少（当前 101），都不会碰到 localExtensionMigrationBase。
+// 官方 v1..vN 无论增长到多少（当前 134），都不会碰到 localExtensionMigrationBase。
 // 因此合并上游时本机迁移编号、CurrentSchemaVersion、归一化逻辑都不需要再改。
 const localExtensionMigrationBase int64 = 90000
 const localExtensionMigrationCount int64 = 8
@@ -549,8 +549,9 @@ var schemaMigrations = []migration{
 	}},
 	{version: 132, name: "credit_source_buckets", checksum: "sha256:credit-source-buckets-v132", apply: migrateCreditSourceBuckets},
 	{version: 133, name: "resource_objects_backfill", checksum: "sha256:resource-objects-backfill-v133", apply: migrateResourceObjects},
+	{version: 134, name: "user_appearances", checksum: "sha256:user-appearances-v134", apply: func(tx *gorm.DB) error { return tx.AutoMigrate(&model.UserAppearance{}) }},
 	// ---- 本地扩展迁移（独立号段 90001..90008）----
-	// 这一段固定不变：官方迁移号段从 101 继续增长也不会撞到 90000 以上，
+	// 这一段固定不变：官方迁移号段从 134 继续增长也不会撞到 90000 以上，
 	// 所以以后合并上游不需要再重编号。checksum 保持本机原值，
 	// normalizeLocalExtensionMigrations 只搬版本号，不碰校验和。
 	{version: 90001, name: channelModelUpstreamPriceNoteMigrationName, checksum: channelModelUpstreamPriceNoteChecksum, apply: migrateChannelModelUpstreamPriceNote},
